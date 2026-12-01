@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test, { after } from 'node:test';
+
+const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-exam-api-'));
+process.env.DB_PATH = path.join(dbDir, 'db.json');
+process.env.PROCTOR_KEY = 'test-proctor-key';
+process.env.EXAM_CODE = 'TESTCODE';
+
+const { startServer } = await import('../src/index.js');
+const { store } = await import('../src/store.js');
+
+const { server } = startServer(0);
+await new Promise((resolve) => server.once('listening', resolve));
+const port = server.address().port;
+const base = `http://127.0.0.1:${port}`;
+
+async function call(method, pathname, body, token) {
+  const headers = { 'content-type': 'application/json' };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const response = await fetch(base + pathname, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  const json = text ? JSON.parse(text) : null;
+  return { response, json, text };
+}
+
+const pythonSolution = `import sys
+
+data = list(map(int, sys.stdin.read().split()))
+n = data[0]
+a = data[1:1 + n]
+best = cur = a[0]
+for value in a[1:]:
+    cur = max(value, cur + value)
+    best = max(best, cur)
+print(best)
+`;
+
+after(() => {
+  server.close();
+  try {
+    store.flush();
+  } catch {
+    // ignore
+  }
+  fs.rmSync(dbDir, { recursive: true, force: true });
+});
+
+test('exam API: auth, run, submit, hidden-test redaction, proctor view', async () => {
+  const login = await call('POST', '/api/proctor/login', { key: 'test-proctor-key' });
+  assert.equal(login.response.status, 200);
+  const proctorToken = login.json.token;
+
+  const started = await call('POST', '/api/proctor/exam/start', { token: proctorToken });
+  assert.equal(started.response.status, 200);
+  assert.equal(started.json.state.exam.status, 'running');
+
+  const joined = await call('POST', '/api/student/join', {
+    name: '测试学生',
+    studentNo: 'S001',
+    code: 'TESTCODE',
+  });
+  assert.equal(joined.response.status, 200);
+  const { studentId, token } = joined.json;
+
+  const unauthorized = await call('POST', '/api/student/run', {
+    studentId,
+    token: 'wrong-token',
+    language: 'python',
+    code: pythonSolution,
+  });
+  assert.equal(unauthorized.response.status, 401);
+
+  const run = await call('POST', '/api/student/run', {
+    studentId,
+    token,
+    language: 'python',
+    code: pythonSolution,
+  });
+  assert.equal(run.response.status, 200);
+  assert.equal(run.json.result.passedCount, 2);
+
+  const submitted = await call('POST', '/api/student/submit', {
+    studentId,
+    token,
+    language: 'python',
+    code: pythonSolution,
+  });
+  assert.equal(submitted.response.status, 200);
+  assert.equal(submitted.json.result.score, 100);
+  assert.equal(submitted.json.state.student.status, 'submitted');
+
+  const hiddenTests = submitted.json.result.tests.filter((item) => item.hidden);
+  assert.equal(hiddenTests.length, 5);
+  for (const item of hiddenTests) {
+    assert.equal(item.expected, undefined);
+    assert.equal(item.actual, undefined);
+    assert.equal(item.input, undefined);
+    assert.equal(item.stderr, undefined);
+  }
+  assert.equal(submitted.json.result.stderr, '');
+
+  const state = await call('GET', `/api/proctor/state?token=${proctorToken}`);
+  assert.equal(state.response.status, 200);
+  assert.equal(state.json.students.length, 1);
+  assert.equal(state.json.students[0].score, 100);
+  assert.equal(state.json.students[0].result.tests.filter((item) => item.hidden)[0].expected.length > 0, true);
+  assert.ok(state.json.events.some((event) => event.type === 'submit'));
+
+  const config = await call('GET', '/api/config');
+  assert.equal(config.json.exam.hiddenTests, undefined);
+});
+
+test('exam API: force submit and CSV export', async () => {
+  const joined = await call('POST', '/api/student/join', {
+    name: '被强制交卷',
+    studentNo: 'S002',
+    code: 'TESTCODE',
+  });
+  assert.equal(joined.response.status, 200);
+
+  const login = await call('POST', '/api/proctor/login', { key: 'test-proctor-key' });
+  const proctorToken = login.json.token;
+  const forced = await call('POST', `/api/proctor/student/${joined.json.studentId}/force-submit`, {
+    token: proctorToken,
+  });
+  assert.equal(forced.response.status, 200);
+  assert.equal(forced.json.state.students.find((item) => item.id === joined.json.studentId).status, 'forced');
+
+  const csv = await fetch(`${base}/api/proctor/export?token=${proctorToken}`);
+  const text = await csv.text();
+  assert.equal(csv.status, 200);
+  assert.match(text, /学号/);
+  assert.match(text, /S002/);
+});
+
+test('exam API: code and submit are accepted in the short end-of-exam grace window', async () => {
+  const joined = await call('POST', '/api/student/join', {
+    name: '自动交卷学生',
+    studentNo: 'S003',
+    code: 'TESTCODE',
+  });
+  assert.equal(joined.response.status, 200);
+
+  const login = await call('POST', '/api/proctor/login', { key: 'test-proctor-key' });
+  const proctorToken = login.json.token;
+  const ended = await call('POST', '/api/proctor/exam/end', { token: proctorToken });
+  assert.equal(ended.response.status, 200);
+  assert.equal(ended.json.state.exam.status, 'ended');
+
+  const saved = await call('POST', '/api/student/save', {
+    studentId: joined.json.studentId,
+    token: joined.json.token,
+    language: 'python',
+    code: pythonSolution,
+  });
+  assert.equal(saved.response.status, 200);
+
+  const submitted = await call('POST', '/api/student/submit', {
+    studentId: joined.json.studentId,
+    token: joined.json.token,
+    language: 'python',
+    code: pythonSolution,
+  });
+  assert.equal(submitted.response.status, 200);
+  assert.equal(submitted.json.result.score, 100);
+  assert.equal(submitted.json.state.student.status, 'submitted');
+});

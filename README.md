@@ -1,0 +1,362 @@
+# CodeExam · 程序机试
+
+一个可以本地运行的编程考试系统：**学生端**写代码、运行样例、交卷；**监考端**开始/结束考试、看在线状态、代码快照、判题结果和异常事件。
+
+系统**不包含任何 AI / Agent 能力**：没有聊天框、没有代码补全模型、没有自动答题、没有大模型 API 调用。判题只依赖编译器、解释器和测试用例。
+
+> 当前版本是 Windows 本地优先的 MVP。浏览器打开即可用，另附 Windows 便携启动器（`CodeExam.exe` / `CodeExam.bat`）。
+
+---
+
+## 1. 功能一览
+
+### 学生端
+
+- 使用姓名、学号、考试码进入考场。
+- 可选语言由机器实际安装情况决定：**Python 3 / Java 21 / JavaScript (Node.js)**，检测到 `g++` 时自动开放 **C++17**。
+- 每种语言单独保存草稿；切换语言不会丢掉另一门语言的代码。
+- Monaco 编辑器：语法高亮、行号、错误 marker。
+- **运行样例**：只跑公开样例，显示输入、期望输出、实际输出。
+- **交卷**：跑样例 + 隐藏用例，计算得分，锁定代码。
+- 编译 / 语法 / 运行时错误：
+  - 解析错误行号，在编辑器里打红色标记；
+  - 输出面板显示编译器 stderr、异常类型和错误定位；
+  - 点击错误行可跳转到编辑器对应位置。
+- 自动保存、断线重连、倒计时、时间到自动交卷。
+- 全屏按钮，以及切屏 / 窗口失焦 / 粘贴 / 复制 / 退出全屏事件上报。
+- 交卷后只显示隐藏用例的通过情况，不泄露隐藏输入和期望输出。
+
+### 监考端
+
+- 监考口令登录。
+- 开始考试 / 结束考试 / 重置本场。
+- 实时统计：在线人数、已交卷、平均分、监考事件数。
+- 考生列表：姓名、学号、状态、语言、得分、违规数、最后在线时间。
+- 学生详情抽屉：
+  - 代码快照（按语言切换）；
+  - 最终判题结果与错误定位；
+  - 个人事件时间线；
+  - 强制交卷。
+- 实时事件流：进入、运行、交卷、切屏、失焦、粘贴、复制、退出全屏。
+- 试卷设置：标题、时长、考试码、允许语言、题目描述、输入/输出格式、数据范围、样例 JSON、隐藏用例 JSON。
+- CSV 导出（带 BOM，Excel 可直接打开）。
+
+### 明确不提供
+
+- AI 对话 / AI 代码解释 / AI 自动答题。
+- Agent 工具调用或自动修改代码。
+- 代码自动补全模型（Monaco 的模型补全已关闭）。
+- 远程屏幕监控、摄像头、麦克风。
+
+---
+
+## 2. 快速开始（Windows）
+
+### 方式 A：开发模式
+
+前置条件：
+
+- Node.js 20+（本项目实测 Node 24）
+- pnpm 9+
+- Python 3（用于 Python 判题）
+- JDK 21（可选，用于 Java 判题；需要 `javac` 和 `java` 在 PATH 或设置 `JAVA_HOME`）
+
+```powershell
+cd code-exam
+pnpm install
+pnpm dev
+```
+
+打开：
+
+- 前端（Vite）：<http://127.0.0.1:5173>
+- API：<http://127.0.0.1:4310/api/health>
+
+开发模式下 Vite 会把 `/api` 代理到 `4310`。如果修改 `PORT`，请同步修改 `web/vite.config.ts` 的代理目标。
+
+### 方式 B：生产构建 + 单端口
+
+```powershell
+pnpm install
+pnpm build
+pnpm start
+```
+
+打开 <http://127.0.0.1:4310>。Express 会直接托管 `web/dist`，前端和 API 同源。
+
+### 方式 C：Windows 便携包
+
+发布目录结构：
+
+```text
+CodeExam-Windows/
+  CodeExam.exe          # WinForms 启动器，自动拉起 node 服务
+  CodeExam.bat          # 命令行启动备选
+  node.exe              # 便携 Node 运行时
+  server/
+    src/
+    node_modules/
+    package.json
+  web/
+    dist/
+  .env.example
+  README-Windows.txt
+```
+
+双击 `CodeExam.exe`：
+
+1. 自动在 `127.0.0.1:4380` 启动本地服务；
+2. 点“打开学生端”或“打开监考台”；
+3. 关闭窗口时自动结束服务进程。
+
+也可以双击 `CodeExam.bat`，或在命令行运行：
+
+```bat
+CodeExam.bat
+```
+
+便携包默认端口是 **4380**，避免和常见开发端口冲突。
+
+---
+
+## 3. 默认账号 / 配置
+
+| 配置 | 默认值 | 环境变量 |
+| --- | --- | --- |
+| 学生考试码 | `EXAM2026` | `EXAM_CODE` |
+| 监考口令 | `proctor2026` | `PROCTOR_KEY` |
+| 服务端口 | `4310`（便携包 `4380`） | `PORT` |
+| 数据文件 | `server/data/db.json` | `DB_PATH` |
+
+项目根目录的 `.env` 会被自动加载（已存在的环境变量优先）。复制 `.env.example` 后修改：
+
+```ini
+PORT=4380
+PROCTOR_KEY=换成你的监考口令
+EXAM_CODE=换成你的考试码
+DB_PATH=./server/data/db.json
+```
+
+> **正式使用前必须修改默认口令和考试码。** 演示默认值写在登录页和 README 中，不能用于真实考试。
+
+---
+
+## 4. 使用流程
+
+1. 打开首页，监考端用口令登录。
+2. 监考端点“试卷设置”，确认题目、时长、考试码、语言和测试用例。
+3. 监考端点“开始考试”。
+4. 学生用姓名、学号、考试码进入学生端。
+5. 学生写代码，点“运行样例”检查；确认后点“交卷”。
+6. 监考点学生行查看代码快照、判题结果和事件；可强制交卷。
+7. 时间到或监考点“结束考试”后，所有未交卷学生锁定。
+8. 监考端“导出 CSV”保存成绩。
+
+### 重置
+
+“重置本场”会清空当前所有学生、代码、事件和成绩，但保留试卷配置，状态回到“待开始”。操作不可撤销。
+
+---
+
+## 5. 多语言运行矩阵
+
+运行器在 `server/src/languages.js` 中定义，启动时探测本机命令：
+
+| 语言 | 编译 | 运行 | 说明 |
+| --- | --- | --- | --- |
+| Python 3 | `python -I -m py_compile main.py` | `python -I main.py` | 系统 `python` 或 `PYTHON_BIN` |
+| Java 21 | `javac -encoding UTF-8 Main.java` | `java -Xmx256m Main` | 类名固定为 `Main` |
+| JavaScript | `node --check main.js` | `node --max-old-space-size=128 main.js` | 使用服务端同一个 Node |
+| C++17 | `g++ -std=c++17 -O2 main.cpp -o main` | `./main` 或 `main.exe` | 检测到 `g++` 才开放 |
+
+没有安装的语言不会出现在学生端下拉框中；`/api/health` 会返回每个语言的 `available` 和原因。
+
+### 判题规则
+
+- 每个测试用例单独启动一次子进程。
+- 运行超时 2.5 秒，编译超时 15 秒。
+- 输出上限 64 KB，超过会终止并标记 `output_limit`。
+- 输出比较：统一换行、去掉每行末尾空格、忽略末尾空行；**不忽略**行内空格、大小写和中间空行。
+- 全局最多同时跑 2 个判题任务，避免一台机器被瞬间打满。
+- Java 使用 `-Xmx256m`，Node 使用 `--max-old-space-size=128`；Python 没有强制内存上限。
+- 错误行号解析：
+  - Python：`File "...", line N`、`SyntaxError (...)`；
+  - Java：`Main.java:N: error: ...`；
+  - JavaScript：`main.js:N`；
+  - C++：`main.cpp:N:C: error: ...`。
+
+---
+
+## 6. 架构
+
+```text
+┌──────────────────────────────┐        ┌──────────────────────────────┐
+│ 学生端 (React + Monaco)       │        │ 监考端 (React)                │
+│ 题目 / 编辑器 / 运行 / 交卷    │        │ 统计 / 考生 / 事件 / 设置      │
+└──────────────┬───────────────┘        └──────────────┬───────────────┘
+               │  HTTP + SSE                            │  HTTP + SSE
+               └──────────────────┬─────────────────────┘
+                                  ▼
+                     ┌─────────────────────────┐
+                     │ Express API             │
+                     │ 鉴权 / 状态 / 事件 / SSE │
+                     └────────────┬────────────┘
+                                  │
+              ┌───────────────────┼───────────────────┐
+              ▼                   ▼                   ▼
+     ┌────────────────┐  ┌────────────────┐  ┌────────────────┐
+     │ JSON 数据文件   │  │ 本地判题 runner │  │ 静态前端 dist   │
+     │ db.json        │  │ 子进程 + 临时目录│  │ web/dist       │
+     └────────────────┘  └────────────────┘  └────────────────┘
+```
+
+### 目录
+
+```text
+code-exam/
+  server/
+    src/
+      index.js        # Express 路由、SSE、鉴权、启动
+      store.js        # 考试/学生/事件/提交、JSON 持久化
+      seed.js         # 默认试卷
+      languages.js    # 语言探测与命令
+      runner.js       # 编译、运行、超时、输出限制
+      diagnostics.js  # 编译/运行错误行号解析
+      env.js          # 读取根目录 .env
+    test/             # node:test 测试
+  web/
+    src/
+      pages/          # Landing / StudentPage / ProctorPage
+      components/     # Monaco 编辑器 / 结果面板
+      api.ts          # API 客户端
+      types.ts        # 共享类型
+      styles.css      # 深色考试 UI
+  launcher/CodeExam.cs # Windows WinForms 启动器
+  README.md
+```
+
+---
+
+## 7. API 摘要
+
+所有写操作使用 JSON；学生/监考令牌放在请求体或查询参数中。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health` | 健康检查、语言可用性、`ai:false` |
+| GET | `/api/config` | 公开试卷（不含隐藏用例）、语言、服务器时间 |
+| POST | `/api/student/join` | 姓名 + 学号 + 考试码加入 |
+| GET | `/api/student/state` | 学生状态（需 token） |
+| POST | `/api/student/save` | 自动保存当前语言代码 |
+| POST | `/api/student/heartbeat` | 在线心跳 |
+| POST | `/api/student/event` | 上报切屏/粘贴等事件 |
+| POST | `/api/student/run` | 运行公开样例 |
+| POST | `/api/student/submit` | 交卷：样例 + 隐藏用例 |
+| POST | `/api/proctor/login` | 监考口令换 token |
+| GET | `/api/proctor/state` | 全量监考状态 |
+| POST | `/api/proctor/exam/start` | 开始考试 |
+| POST | `/api/proctor/exam/end` | 结束考试 |
+| POST | `/api/proctor/exam/reset` | 清空本场数据 |
+| PUT | `/api/proctor/exam` | 修改试卷（考试中禁止） |
+| POST | `/api/proctor/student/:id/force-submit` | 强制交卷 |
+| GET | `/api/proctor/export` | CSV 导出 |
+| GET | `/api/stream?role=student\|proctor&token=...` | SSE 实时状态 |
+
+### 安全边界（务必阅读）
+
+这是一个**可用的本地 MVP**，不是生产级监考平台：
+
+- 学生代码在**本机子进程**中运行，不是安全沙箱。它可以读取当前用户能读取的文件、访问网络。**不要把它直接暴露到不可信网络，也不要运行来源不明的代码。**
+- 正式考试请把 `runner.js` 替换为 Judge0 / Piston，或使用 Docker / gVisor / Firecracker 做容器隔离，并限制网络、文件系统、CPU、内存。
+- 学生 token 存在 `localStorage`，SSE token 在查询参数中；生产环境应改为 HTTPS + HttpOnly Cookie / 短期签名 token。
+- JSON 文件适合单机演示；生产环境应换 PostgreSQL/SQLite，并做备份、审计和并发控制。
+- 没有 TLS、没有限流、没有 CSRF 防护、没有多机部署；默认单场考试。
+- “切屏/失焦”等事件只是浏览器可观测信号，不是可靠的作弊证据，也不能防止外接设备。
+
+---
+
+## 8. GitHub 参考
+
+本项目参考以下开源项目的架构与交互，**没有直接复制其代码**。各自遵循原项目许可证。
+
+| 项目 | 参考点 | 链接 |
+| --- | --- | --- |
+| Judge0 | 把不可信代码放进隔离执行服务，通过 API 返回编译错误和 verdict | <https://github.com/judge0/judge0> |
+| Piston | 多语言 runtime 矩阵、统一执行接口 | <https://github.com/engineer-man/piston> |
+| HUSTOJ | 题目、提交、判题状态、榜单的经典评测流程 | <https://github.com/hustoj/hustoj> |
+| Monaco Editor | VS Code 同源编辑器、marker 错误定位 | <https://github.com/microsoft/monaco-editor> |
+| Judge-Girl | 云原生在线判题系统的服务拆分参考 | <https://github.com/Judge-Girl/Judge-Girl> |
+
+本项目的取舍：
+
+- 保留 Judge0 / Piston 的“执行与业务分离”思路，但 MVP 先用本地子进程降低启动门槛；
+- 参考 HUSTOJ 的“题目 → 提交 → 用例 → 状态”链路；
+- 用 Monaco 的 marker 把编译器错误映射到编辑器行；
+- 学生端/监考端分离，参考 Judge-Girl 等系统的角色划分。
+
+---
+
+## 9. 测试
+
+```powershell
+cd server
+node --test
+```
+
+当前测试覆盖：
+
+- Python 正常通过、运行时错误行号；
+- JavaScript 语法错误行号、正常运行；
+- Java 编译、运行、编译错误行号（强制英文编译器输出）；
+- C++17 编译与运行（检测到 g++ 时执行，否则跳过）；
+- 空代码拒绝；
+- API 鉴权、加入、运行、交卷、隐藏用例脱敏、监考视图、强制交卷、CSV 导出、结束后的短暂交卷宽限。
+
+本机实测结果（Node 24 / Python 3.14 / JDK 21 / Windows）：
+
+```text
+tests 11
+pass 11
+fail 0
+```
+
+> 这些是自动化测试结果，不代表已在真实多用户考试、弱网、长时间运行或真实手机浏览器上做过压测。
+
+---
+
+## 10. 常见问题
+
+### 学生端看不到 Java / C++？
+
+- Java：确认 `javac -version` 和 `java -version` 可执行，或设置 `JAVA_HOME`。
+- C++：Windows 需要安装 MinGW / MSYS2，并让 `g++` 进入 PATH。
+- 打开 `/api/health` 查看 `available` 和 `reason`。
+
+### 端口被占用？
+
+```powershell
+$env:PORT=4390
+pnpm start
+```
+
+开发模式还需要同步修改 `web/vite.config.ts` 的代理端口。
+
+### 数据在哪里？
+
+默认 `server/data/db.json`。删除该文件会重新生成默认试卷；监考端“重置本场”只清学生数据，不删试卷。
+
+### 为什么隐藏用例不显示输入输出？
+
+学生交卷后只返回通过/失败，防止把隐藏测试用例带走。监考端可以看到完整结果。
+
+### 是否支持手机？
+
+页面是响应式的，但 Monaco 编辑器在手机上体验有限。正式考试建议桌面浏览器 + 全屏。
+
+---
+
+## 11. 许可证与声明
+
+本项目为学习/演示用途的 MVP。第三方项目（Judge0、Piston、HUSTOJ、Monaco、Judge-Girl）的版权和许可证归各自作者所有；使用或再分发前请核对对应仓库的 LICENSE。
+
+如果用于真实考试，请先完成安全加固、隐私告知、数据备份和压力测试。

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+server/data/
+server/.runs/
+*.log
+.DS_Store
+.env
+.vite/
+release/CodeExam-Windows/
