@@ -223,6 +223,11 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
       const hiddenTests = parseTests(settings.hiddenTestsText, '隐藏用例');
       if (!settings.allowedLanguages.length) throw new Error('至少选择一种语言');
       if (!settings.title.trim()) throw new Error('考试名称不能为空');
+      const samples = sampleTests.map((test) => ({
+        input: test.input,
+        output: test.output,
+        explanation: test.name,
+      }));
       const patch: ExamPatch = {
         title: settings.title.trim(),
         durationMinutes: settings.durationMinutes,
@@ -234,7 +239,7 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
           inputFormat: settings.inputFormat,
           outputFormat: settings.outputFormat,
           constraints: settings.constraints,
-          samples: exam.problem.samples,
+          samples,
         },
         sampleTests,
         hiddenTests,
