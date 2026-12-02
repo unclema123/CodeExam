@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import Landing from './pages/Landing';
+import ProctorEntry from './pages/ProctorEntry';
+import StudentEntry from './pages/StudentEntry';
 import StudentPage, { type StudentSession } from './pages/StudentPage';
 import ProctorPage from './pages/ProctorPage';
 import type { JoinResponse, ProctorLoginResponse } from './types';
@@ -7,9 +9,18 @@ import type { JoinResponse, ProctorLoginResponse } from './types';
 type Route = 'home' | 'student' | 'proctor';
 
 function readRoute(): Route {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (path === '/student' || path === '/student.html') return 'student';
+  if (path === '/proctor' || path === '/proctor.html') return 'proctor';
+
+  // 兼容旧版 hash 链接：/#/student、/#/proctor
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (hash === 'student' || hash === 'proctor') return hash;
   return 'home';
+}
+
+function routePath(route: Route) {
+  return route === 'home' ? '/' : `/${route}`;
 }
 
 function readJson<T>(key: string): T | null {
@@ -36,9 +47,9 @@ export default function App() {
   });
 
   useEffect(() => {
-    const onHashChange = () => setRoute(readRoute());
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    const onPopState = () => setRoute(readRoute());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   useEffect(() => {
@@ -51,7 +62,10 @@ export default function App() {
   }, [route]);
 
   const navigate = (next: Route) => {
-    window.location.hash = next === 'home' ? '/' : `/${next}`;
+    const path = routePath(next);
+    if (window.location.pathname !== path || window.location.hash) {
+      window.history.pushState(null, '', path);
+    }
     setRoute(next);
   };
 
@@ -80,24 +94,25 @@ export default function App() {
     navigate('home');
   };
 
-  if (route === 'student' && studentSession) {
-    return (
+  if (route === 'student') {
+    return studentSession ? (
       <StudentPage
         key={studentSession.studentId}
         session={studentSession}
         onExit={exitStudent}
       />
+    ) : (
+      <StudentEntry onJoined={handleStudentJoined} />
     );
   }
 
-  if (route === 'proctor' && proctorToken) {
-    return <ProctorPage key={proctorToken} token={proctorToken} onExit={exitProctor} />;
+  if (route === 'proctor') {
+    return proctorToken ? (
+      <ProctorPage key={proctorToken} token={proctorToken} onExit={exitProctor} />
+    ) : (
+      <ProctorEntry onLoggedIn={handleProctorLoggedIn} />
+    );
   }
 
-  return (
-    <Landing
-      onStudentJoined={handleStudentJoined}
-      onProctorLoggedIn={handleProctorLoggedIn}
-    />
-  );
+  return <Landing />;
 }

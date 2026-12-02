@@ -941,6 +941,67 @@ select {
   margin-top: 3px;
 }
 
+.entry-grid {
+  grid-template-columns: minmax(0, 1.25fr) minmax(260px, 0.75fr);
+  align-items: start;
+}
+
+.entry-aside {
+  position: sticky;
+  top: 24px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: linear-gradient(180deg, rgba(17, 28, 39, 0.72), rgba(11, 18, 26, 0.72));
+}
+
+.entry-exam-title {
+  display: block;
+  margin: 6px 0 15px;
+  color: var(--text-strong);
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.entry-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.entry-stat strong {
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+}
+
+.entry-list {
+  margin: 17px 0 0;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.75;
+}
+
+.entry-list li + li {
+  margin-top: 6px;
+}
+
+.role-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.role-actions .button {
+  margin-top: 0;
+}
+
 .form-note {
   margin: 0;
   color: var(--dim);
@@ -2812,6 +2873,10 @@ select {
 
   .role-grid {
     grid-template-columns: 1fr;
+  }
+
+  .entry-aside {
+    position: static;
   }
 
   .exam-grid {

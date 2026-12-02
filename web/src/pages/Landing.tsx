@@ -1,12 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError } from '../api';
-import type { JoinResponse, ProctorLoginResponse, PublicConfig } from '../types';
+import { useEffect, useState } from 'react';
+import { api } from '../api';
+import type { PublicConfig } from '../types';
 import { classNames, examStatusText, formatTime } from '../utils';
 
-interface LandingProps {
-  onStudentJoined: (data: JoinResponse) => void;
-  onProctorLoggedIn: (data: ProctorLoginResponse) => void;
-}
+
 
 const references = [
   {
@@ -41,24 +38,14 @@ const references = [
   },
 ];
 
-export default function Landing({ onStudentJoined, onProctorLoggedIn }: LandingProps) {
+export default function Landing() {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [configError, setConfigError] = useState('');
-  const [name, setName] = useState('');
-  const [studentNo, setStudentNo] = useState('');
-  const [examCode, setExamCode] = useState('');
-  const [proctorKey, setProctorKey] = useState('');
-  const [studentBusy, setStudentBusy] = useState(false);
-  const [proctorBusy, setProctorBusy] = useState(false);
-  const [studentError, setStudentError] = useState('');
-  const [proctorError, setProctorError] = useState('');
 
   const loadConfig = async () => {
     setConfigError('');
     try {
-      const next = await api.config();
-      setConfig(next);
-      setExamCode((current) => current || next.exam.joinCode);
+      setConfig(await api.config());
     } catch (error) {
       setConfigError(error instanceof Error ? error.message : '无法读取考试信息');
     }
@@ -68,41 +55,13 @@ export default function Landing({ onStudentJoined, onProctorLoggedIn }: LandingP
     void loadConfig();
   }, []);
 
-  const handleStudent = async (event: FormEvent) => {
-    event.preventDefault();
-    setStudentError('');
-    setStudentBusy(true);
-    try {
-      const data = await api.joinStudent(name.trim(), studentNo.trim(), examCode.trim());
-      onStudentJoined(data);
-    } catch (error) {
-      setStudentError(error instanceof ApiError || error instanceof Error ? error.message : '进入考场失败');
-    } finally {
-      setStudentBusy(false);
-    }
-  };
-
-  const handleProctor = async (event: FormEvent) => {
-    event.preventDefault();
-    setProctorError('');
-    setProctorBusy(true);
-    try {
-      const data = await api.proctorLogin(proctorKey.trim());
-      onProctorLoggedIn(data);
-    } catch (error) {
-      setProctorError(error instanceof ApiError || error instanceof Error ? error.message : '登录监考台失败');
-    } finally {
-      setProctorBusy(false);
-    }
-  };
-
   const availableLanguages = config?.languages.filter((language) => language.available) ?? [];
   const status = config?.exam.status ?? 'waiting';
 
   return (
     <div className="landing">
       <header className="landing-nav">
-        <a className="brand" href="#/">
+        <a className="brand" href="/">
           <span className="brand-mark">CE</span>
           <span>
             <strong>CodeExam</strong>
@@ -110,7 +69,8 @@ export default function Landing({ onStudentJoined, onProctorLoggedIn }: LandingP
           </span>
         </a>
         <nav>
-          <a href="#roles">进入考试</a>
+          <a href="/student">学生端</a>
+          <a href="/proctor">监考端</a>
           <a href="#references">GitHub 参考</a>
           <a className="nav-gh" href="https://github.com/judge0/judge0" target="_blank" rel="noreferrer">
             GitHub ↗
@@ -135,11 +95,11 @@ export default function Landing({ onStudentJoined, onProctorLoggedIn }: LandingP
               编译与运行时错误直接定位到行；监考端实时看到在线状态、代码快照、交卷进度和异常事件。
             </p>
             <div className="hero-actions">
-              <a className="button primary large" href="#roles">
-                进入考试
+              <a className="button primary large" href="/student">
+                学生进入考场
               </a>
-              <a className="button ghost large" href="#references">
-                看看参考了哪些项目
+              <a className="button ghost large" href="/proctor">
+                打开监考台
               </a>
             </div>
             <div className="hero-points">
@@ -229,10 +189,10 @@ export default function Landing({ onStudentJoined, onProctorLoggedIn }: LandingP
         <section id="roles" className="roles-section">
           <div className="section-heading">
             <div>
-              <div className="eyebrow">两个入口，一条考试链路</div>
-              <h2>学生端与监考端</h2>
+              <div className="eyebrow">两个独立入口</div>
+              <h2>学生端与监考端已分开</h2>
             </div>
-            <p>不需要安装客户端。浏览器打开，学生答题，监考看全场。</p>
+            <p>学生走 /student，监考走 /proctor；各自只有自己的登录表单，不再混在同一个首页。</p>
           </div>
 
           <div className="role-grid">
@@ -241,51 +201,14 @@ export default function Landing({ onStudentJoined, onProctorLoggedIn }: LandingP
               <div className="role-kicker">STUDENT</div>
               <h3>学生端</h3>
               <p>选语言、写代码、跑样例、交卷。编译错误和运行异常会直接显示行号。</p>
-              <form onSubmit={handleStudent} className="stack">
-                <label>
-                  姓名
-                  <input
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="例如：张三"
-                    autoComplete="name"
-                    required
-                  />
-                </label>
-                <div className="form-row">
-                  <label>
-                    学号
-                    <input
-                      value={studentNo}
-                      onChange={(event) => setStudentNo(event.target.value)}
-                      placeholder="例如：20260001"
-                      autoComplete="off"
-                      required
-                    />
-                  </label>
-                  <label>
-                    考试码
-                    <input
-                      value={examCode}
-                      onChange={(event) => setExamCode(event.target.value)}
-                      placeholder="EXAM2026"
-                      autoComplete="off"
-                      required
-                    />
-                  </label>
-                </div>
-                {studentError && <div className="inline-error">{studentError}</div>}
-                <button
-                  className="button primary full"
-                  type="submit"
-                  disabled={studentBusy || status === 'ended' || !config}
-                >
-                  {studentBusy ? '正在进入…' : status === 'ended' ? '本场考试已结束' : '进入考场 →'}
-                </button>
+              <div className="role-actions">
+                <a className="button primary full" href="/student">
+                  进入学生端 →
+                </a>
                 <p className="form-note">
                   当前语言：{availableLanguages.map((item) => item.label).join(' / ') || '等待后端检测'}
                 </p>
-              </form>
+              </div>
             </article>
 
             <article className="role-card proctor-card">
@@ -293,31 +216,16 @@ export default function Landing({ onStudentJoined, onProctorLoggedIn }: LandingP
               <div className="role-kicker">PROCTOR</div>
               <h3>监考端</h3>
               <p>开始 / 结束考试，查看在线状态、代码快照、交卷成绩与切屏等异常事件。</p>
-              <form onSubmit={handleProctor} className="stack">
-                <label>
-                  监考口令
-                  <input
-                    type="password"
-                    value={proctorKey}
-                    onChange={(event) => setProctorKey(event.target.value)}
-                    placeholder="输入监考口令"
-                    autoComplete="current-password"
-                    required
-                  />
-                </label>
-                <div className="proctor-hint">
-                  默认演示口令：<code>proctor2026</code>（正式使用前请通过环境变量修改）
-                </div>
-                {proctorError && <div className="inline-error">{proctorError}</div>}
-                <button className="button secondary full" type="submit" disabled={proctorBusy || !config}>
-                  {proctorBusy ? '正在验证…' : '进入监考台 →'}
-                </button>
+              <div className="role-actions">
+                <a className="button secondary full" href="/proctor">
+                  进入监考台 →
+                </a>
                 <div className="proctor-mini">
                   <span>实时 SSE</span>
                   <span>代码快照</span>
                   <span>CSV 导出</span>
                 </div>
-              </form>
+              </div>
             </article>
           </div>
         </section>
@@ -326,7 +234,7 @@ export default function Landing({ onStudentJoined, onProctorLoggedIn }: LandingP
           <div className="feature">
             <span className="feature-num">01</span>
             <h3>多语言自选</h3>
-            <p>按机器实际安装情况提供 Python、Java、JavaScript，预留 C++ 适配位。</p>
+            <p>按机器实际安装情况提供 Python、Java、JavaScript 与 C++17，未安装的语言自动隐藏。</p>
           </div>
           <div className="feature">
             <span className="feature-num">02</span>

@@ -65,11 +65,11 @@ public class CodeExamLauncher : Form
         Controls.Add(urlLabel);
 
         studentButton = MakeButton("打开学生端", 35, 205, 150);
-        studentButton.Click += delegate { OpenUrl("/#/student"); };
+        studentButton.Click += delegate { OpenUrl("/student"); };
         Controls.Add(studentButton);
 
         proctorButton = MakeButton("打开监考台", 200, 205, 150);
-        proctorButton.Click += delegate { OpenUrl("/#/proctor"); };
+        proctorButton.Click += delegate { OpenUrl("/proctor"); };
         Controls.Add(proctorButton);
 
         Button stopButton = MakeButton("停止服务并退出", 365, 205, 160);
