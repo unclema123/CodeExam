@@ -1,6 +1,7 @@
 import './env.js';
 import express from 'express';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -10,10 +11,18 @@ import { languageList } from './languages.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4310);
+const HOST = process.env.HOST || '127.0.0.1';
 const SUBMIT_GRACE_MS = 5_000;
 const clients = new Set();
 const runningStudents = new Set();
 let broadcastTimer = null;
+
+function lanUrls(port) {
+  return Object.values(os.networkInterfaces())
+    .flat()
+    .filter((item) => item && item.family === 'IPv4' && !item.internal && !item.address.startsWith('169.254.'))
+    .map((item) => `http://${item.address}:${port}`);
+}
 
 function now() {
   return Date.now();
@@ -369,10 +378,15 @@ export function createApp() {
 
 export function startServer(port = PORT) {
   const app = createApp();
-  const server = app.listen(port, '127.0.0.1', () => {
+  const server = app.listen(port, HOST, () => {
     const address = server.address();
     const actual = typeof address === 'object' && address ? address.port : port;
-    console.log(`[code-exam] http://127.0.0.1:${actual}`);
+    const localHost = HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST;
+    console.log(`[code-exam] 本机 http://${localHost}:${actual}`);
+    if (HOST === '0.0.0.0' || HOST === '::') {
+      for (const url of lanUrls(actual)) console.log(`[code-exam] 局域网 ${url}`);
+      console.log('[code-exam] 已开放局域网访问；请只在可信网络使用，并放行防火墙 TCP 端口。');
+    }
     console.log('[code-exam] 本系统不包含 AI / Agent 服务；判题使用本机子进程。');
     console.log('[code-exam] 演示环境，请勿在不受信任网络运行学生代码。');
   });

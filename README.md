@@ -132,12 +132,14 @@ CodeExam.bat
 | 学生考试码 | `EXAM2026` | `EXAM_CODE` |
 | 监考口令 | `proctor2026` | `PROCTOR_KEY` |
 | 服务端口 | `4310`（便携包 `4380`） | `PORT` |
+| 监听地址 | `127.0.0.1`（仅本机）；`0.0.0.0` 允许局域网 | `HOST` |
 | 数据文件 | `server/data/db.json` | `DB_PATH` |
 
 项目根目录的 `.env` 会被自动加载（已存在的环境变量优先）。复制 `.env.example` 后修改：
 
 ```ini
 PORT=4380
+HOST=127.0.0.1
 PROCTOR_KEY=换成你的监考口令
 EXAM_CODE=换成你的考试码
 DB_PATH=./server/data/db.json
@@ -161,6 +163,55 @@ DB_PATH=./server/data/db.json
 ### 重置
 
 “重置本场”会清空当前所有学生、代码、事件和成绩，但保留试卷配置，状态回到“待开始”。操作不可撤销。
+
+---
+
+## 局域网 / 远程使用
+
+默认只监听 `127.0.0.1`，所以别的电脑打不开是正常的。要让同一间教室/同一个 Wi-Fi 的学生使用：
+
+### 同一局域网（推荐）
+
+1. 先关闭正在运行的 CodeExam。
+2. 双击便携包里的 `CodeExam-LAN.bat`，它会设置 `HOST=0.0.0.0` 再启动程序。
+3. 如果 Windows 弹防火墙提示，选择“允许访问”；也可以管理员 PowerShell 执行：
+
+```powershell
+netsh advfirewall firewall add rule name="CodeExam 4380" dir=in action=allow protocol=TCP localport=4380
+```
+
+4. 在宿主电脑执行 `ipconfig`，找到当前网卡的 IPv4，例如 `192.168.1.20`。学生打开：
+
+```text
+http://192.168.1.20:4380/student
+```
+
+监考端打开：
+
+```text
+http://192.168.1.20:4380/proctor
+```
+
+5. 所有电脑必须在同一个局域网，且路由器没有开启“AP 隔离/客户端隔离”。
+
+也可以不用批处理，在 `.env` 里设置：
+
+```ini
+HOST=0.0.0.0
+PORT=4380
+```
+
+然后正常启动。**不要把 `127.0.0.1` 的地址发给学生**，那是每台电脑自己的本机地址。
+
+### 不在同一局域网
+
+- 推荐 **Tailscale / ZeroTier** 组一个私有虚拟局域网：宿主和学生都安装，学生用宿主虚拟 IP 访问；比直接暴露公网安全。
+- 不建议把当前版本直接端口转发到公网。学生代码是在宿主电脑的用户权限下真实执行的，不是沙箱；公网暴露等于把电脑交给别人。
+- 真正远程考试请改用 Judge0 / Piston 或 Docker 隔离 runner，再加 HTTPS、身份认证和限流。
+
+### 只是把软件发给别人
+
+直接把 `CodeExam-Windows.zip` 发给对方，解压后运行 `CodeExam.exe` 即可单机使用。这种方式每台电脑的数据互不相通。
 
 ---
 
