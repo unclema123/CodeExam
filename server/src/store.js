@@ -240,7 +240,7 @@ export class Store {
 
   verifyStudent(studentId, token) {
     const student = this.data.students.find((item) => item.id === studentId);
-    if (!student || !token) return null;
+    if (!student || student.status === 'removed' || !token) return null;
     const a = Buffer.from(String(student.token));
     const b = Buffer.from(String(token));
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
@@ -380,13 +380,20 @@ export class Store {
 
     const existing = this.data.students.find((item) => item.studentNo === cleanNo);
     if (existing) {
+      if (existing.status === 'removed') {
+        throw new Error('该考生已被监考剔除，不能重新进入本场考试');
+      }
       existing.name = cleanName;
       existing.lastSeen = now();
       this.saveSoon();
       return existing;
     }
     if (exam.status === 'ended') throw new Error('考试已结束，不能再加入');
-    if (this.data.students.length >= MAX_STUDENTS) throw new Error('本场考试人数已满');
+    if (
+      this.data.students.filter((student) => student.status !== 'removed').length >= MAX_STUDENTS
+    ) {
+      throw new Error('本场考试人数已满');
+    }
 
     const allowed = this.data.exam.allowedLanguages.filter((id) => availableLanguageIds().includes(id));
     const language = allowed[0] ?? 'python';
@@ -424,6 +431,7 @@ export class Store {
     ) {
       throw new Error('考试已结束');
     }
+    if (student.status === 'removed') throw new Error('该考生已被剔除');
     if (student.status === 'submitted' || student.status === 'forced') throw new Error('已交卷，不能继续修改');
     const question = this.findQuestion(questionId);
     if (!question) throw new Error('题目不存在');
@@ -440,6 +448,7 @@ export class Store {
   }
 
   recordEvent(student, type, detail = '') {
+    if (student.status === 'removed') return;
     if (!EVENT_TYPES.has(type)) return;
     const cleanDetail = safeText(detail, 200);
     if (VIOLATION_TYPES.has(type)) {
@@ -465,6 +474,7 @@ export class Store {
   }
 
   recordSubmission(student, { questionId, language, code, result }) {
+    if (student.status === 'removed') throw new Error('该考生已被剔除');
     const question = this.findQuestion(questionId);
     if (!question) throw new Error('题目不存在');
     if (!student.results) student.results = {};
@@ -499,12 +509,24 @@ export class Store {
   }
 
   forceSubmit(student) {
+    if (student.status === 'removed') throw new Error('该考生已被剔除');
     if (student.status === 'submitted' || student.status === 'forced') return;
     student.status = 'forced';
     student.submittedAt = now();
     student.score = this.scoreStudent(student);
     this.addEvent(student, 'force_submit', '监考端强制交卷');
     this.saveSoon();
+  }
+
+  removeStudent(studentId) {
+    const student = this.findStudent(studentId);
+    if (!student || student.status === 'removed') return null;
+    student.status = 'removed';
+    student.removedAt = now();
+    student.lastSeen = now();
+    this.addEvent(student, 'removed', '监考端剔除考生，本场成绩和代码不再计入');
+    this.saveSoon();
+    return student;
   }
 
   startExam() {
@@ -645,7 +667,7 @@ export class Store {
 
   studentView(studentId) {
     const student = this.findStudent(studentId);
-    if (!student) return null;
+    if (!student || student.status === 'removed') return null;
     const allowed = new Set(this.data.exam.allowedLanguages);
     const results = Object.fromEntries(
       Object.entries(student.results ?? {}).map(([questionId, result]) => [
@@ -677,24 +699,26 @@ export class Store {
   }
 
   proctorView() {
-    const students = this.data.students.map((student) => ({
-      id: student.id,
-      name: student.name,
-      studentNo: student.studentNo,
-      joinedAt: student.joinedAt,
-      lastSeen: student.lastSeen,
-      language: student.language,
-      codes: student.codes,
-      results: student.results ?? {},
-      submittedQuestionIds: Object.keys(student.results ?? {}),
-      answeredCount: this.answeredCount(student),
-      questionCount: this.questionCount(),
-      status: student.status,
-      submittedAt: student.submittedAt,
-      score: this.scoreStudent(student),
-      violations: student.violations,
-      online: this.isOnline(student),
-    }));
+    const students = this.data.students
+      .filter((student) => student.status !== 'removed')
+      .map((student) => ({
+        id: student.id,
+        name: student.name,
+        studentNo: student.studentNo,
+        joinedAt: student.joinedAt,
+        lastSeen: student.lastSeen,
+        language: student.language,
+        codes: student.codes,
+        results: student.results ?? {},
+        submittedQuestionIds: Object.keys(student.results ?? {}),
+        answeredCount: this.answeredCount(student),
+        questionCount: this.questionCount(),
+        status: student.status,
+        submittedAt: student.submittedAt,
+        score: this.scoreStudent(student),
+        violations: student.violations,
+        online: this.isOnline(student),
+      }));
     const total = students.length;
     const submitted = students.filter((s) => s.status === 'submitted' || s.status === 'forced').length;
     const partial = students.filter((s) => s.status === 'partial').length;
@@ -737,21 +761,23 @@ export class Store {
   }
 
   exportRows() {
-    return this.data.students.map((student) => {
-      const violations = Object.entries(student.violations ?? {})
-        .map(([type, count]) => `${type}:${count}`)
-        .join(' ');
-      return {
-        studentNo: student.studentNo,
-        name: student.name,
-        status: student.status,
-        language: student.language,
-        answered: `${this.answeredCount(student)}/${this.questionCount()}`,
-        score: this.scoreStudent(student) ?? '',
-        submittedAt: student.submittedAt ? new Date(student.submittedAt).toISOString() : '',
-        violations,
-      };
-    });
+    return this.data.students
+      .filter((student) => student.status !== 'removed')
+      .map((student) => {
+        const violations = Object.entries(student.violations ?? {})
+          .map(([type, count]) => `${type}:${count}`)
+          .join(' ');
+        return {
+          studentNo: student.studentNo,
+          name: student.name,
+          status: student.status,
+          language: student.language,
+          answered: `${this.answeredCount(student)}/${this.questionCount()}`,
+          score: this.scoreStudent(student) ?? '',
+          submittedAt: student.submittedAt ? new Date(student.submittedAt).toISOString() : '',
+          violations,
+        };
+      });
   }
 }
 

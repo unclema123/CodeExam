@@ -40,7 +40,8 @@
   - 代码快照（按语言切换）；
   - 最终判题结果与错误定位；
   - 个人事件时间线；
-  - 强制交卷。
+  - 强制交卷；
+  - 剔除考生：立即移出考场，成绩和代码不再计入统计/导出，且不能重新进入本场考试；重置本场后可重新入场。
 - 实时事件流：进入、运行、交卷、切屏、失焦、粘贴、复制、退出全屏。
 - 试卷设置：标题、时长、考试码、允许语言，以及 1–100 道题；每题可独立编辑描述、输入/输出格式、数据范围、样例 JSON 和隐藏用例 JSON，支持新增、删除、上移、下移。
 - CSV 导出（带 BOM，Excel 可直接打开）。
@@ -335,6 +336,7 @@ code-exam/
 | POST | `/api/proctor/credentials/request` | 申请修改考试码/监考口令（需当前口令） |
 | GET | `/api/credentials/:token/decision` | 审批链接：`action=approve\|reject`，可选 `sharecode` |
 | POST | `/api/proctor/student/:id/force-submit` | 强制交卷 |
+| POST | `/api/proctor/student/:id/remove` | 剔除考生，禁止重新进入本场 |
 | GET | `/api/proctor/export` | CSV 导出 |
 | GET | `/api/stream?role=student\|proctor&token=...` | SSE 实时状态 |
 
@@ -388,13 +390,14 @@ node --test
 - 空代码拒绝；
 - API 鉴权、加入、运行、提交、隐藏用例脱敏、监考视图、强制交卷、CSV 导出、结束后的短暂交卷宽限；
 - 多题考试：101 道题被拒绝、题目增删与排序、分题保存代码、分题提交、部分交卷状态、整卷平均分；
+- 监考端剔除考生：立即从列表/统计/导出中移除、学生令牌失效、禁止重新进入、重置后可重新入场；
 - 凭据修改申请的当前口令校验、审批链接校验码、批准后轮换口令并清空监考会话。
 
 本机实测结果（Node 24 / Python 3.14 / JDK 21 / Windows）：
 
 ```text
-tests 15
-pass 15
+tests 16
+pass 16
 fail 0
 ```
 

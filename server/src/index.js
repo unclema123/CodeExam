@@ -172,6 +172,22 @@ function broadcast() {
   }
 }
 
+function notifyStudentRemoved(studentId) {
+  for (const client of [...clients]) {
+    if (client.role !== 'student' || client.studentId !== studentId) continue;
+    try {
+      client.res.write(
+        `event: removed\ndata: ${JSON.stringify({ reason: '你已被监考老师从本场考试中剔除。' })}\n\n`,
+      );
+      client.res.end();
+    } catch {
+      // The connection is already gone; nothing else to clean up.
+    }
+    client.closed = true;
+    clients.delete(client);
+  }
+}
+
 function csvCell(value) {
   const text = String(value ?? '');
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -478,8 +494,25 @@ export function createApp() {
 
   app.post('/api/proctor/student/:id/force-submit', proctorAuth, (req, res) => {
     const student = store.findStudent(req.params.id);
-    if (!student) return res.status(404).json({ error: '学生不存在' });
-    store.forceSubmit(student);
+    if (!student || student.status === 'removed') {
+      return res.status(404).json({ error: '学生不存在' });
+    }
+    try {
+      store.forceSubmit(student);
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : '强制交卷失败' });
+    }
+    scheduleBroadcast(0);
+    return res.json({ ok: true, state: store.proctorView() });
+  });
+
+  app.post('/api/proctor/student/:id/remove', proctorAuth, (req, res) => {
+    const student = store.findStudent(req.params.id);
+    if (!student || student.status === 'removed') {
+      return res.status(404).json({ error: '学生不存在' });
+    }
+    store.removeStudent(student.id);
+    notifyStudentRemoved(student.id);
     scheduleBroadcast(0);
     return res.json({ ok: true, state: store.proctorView() });
   });

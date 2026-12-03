@@ -51,6 +51,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const [questionMenuOpen, setQuestionMenuOpen] = useState(false);
 
   const initialized = useRef(false);
+  const removedRef = useRef(false);
   const viewRef = useRef<StudentView | null>(null);
   const questionRef = useRef('');
   const codeRef = useRef('');
@@ -189,14 +190,22 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
         // Ignore malformed SSE frames; the polling fallback will recover state.
       }
     };
+    const onRemoved = () => {
+      if (removedRef.current) return;
+      removedRef.current = true;
+      window.alert('你已被监考老师从本场考试中剔除，无法继续本场考试。');
+      onExit();
+    };
     source.addEventListener('state', onState);
+    source.addEventListener('removed', onRemoved);
     source.onopen = () => setConnected(true);
     source.onerror = () => setConnected(false);
     return () => {
       source.removeEventListener('state', onState);
+      source.removeEventListener('removed', onRemoved);
       source.close();
     };
-  }, [applyView, session.studentId, session.token]);
+  }, [applyView, onExit, session.studentId, session.token]);
 
   useEffect(() => {
     const heartbeat = window.setInterval(() => {
@@ -214,10 +223,12 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
       void api
         .studentState(session.studentId, session.token)
         .then((next) => applyView(next))
-        .catch(() => {});
+        .catch((caught) => {
+          if (caught instanceof ApiError && caught.status === 401) onExit();
+        });
     }, 20_000);
     return () => window.clearInterval(timer);
-  }, [applyView, session.studentId, session.token]);
+  }, [applyView, onExit, session.studentId, session.token]);
 
   useEffect(() => {
     try {

@@ -71,6 +71,7 @@ export const studentStatusText: Record<StudentStatus, string> = {
   submitted: '已交卷',
   forced: '强制交卷',
   absent: '未交卷',
+  removed: '已剔除',
 };
 
 export function languageLabel(id: string, languages: LanguageInfo[]): string {
@@ -82,6 +83,7 @@ export const eventText: Record<string, string> = {
   run: '运行代码',
   submit: '交卷',
   force_submit: '强制交卷',
+  removed: '剔除考生',
   tab_hidden: '切换标签页',
   window_blur: '窗口失焦',
   paste: '粘贴内容',
@@ -96,6 +98,7 @@ export const eventText: Record<string, string> = {
 };
 
 export function eventTone(type: string): string {
+  if (type === 'removed') return 'danger';
   if (['tab_hidden', 'window_blur', 'fullscreen_exit', 'paste', 'copy'].includes(type)) return 'warn';
   if (['submit', 'force_submit', 'start_exam', 'end_exam'].includes(type)) return 'good';
   if (type === 'join') return 'info';

@@ -2435,6 +2435,11 @@ input[aria-invalid="true"]:focus {
   border-left-color: var(--blue);
 }
 
+.event-item.danger {
+  border-left-color: var(--red);
+  background: var(--red-soft);
+}
+
 .event-top {
   display: flex;
   align-items: baseline;
@@ -2563,6 +2568,14 @@ input[aria-invalid="true"]:focus {
   gap: 12px;
   padding: 9px 13px;
   border-bottom: 1px solid var(--line-soft);
+}
+
+.drawer-action-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .tab-row {

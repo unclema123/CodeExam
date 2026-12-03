@@ -138,6 +138,12 @@ export const api = {
       json({ token }),
     ),
 
+  removeStudent: (token: string, studentId: string) =>
+    request<{ ok: true; state: ProctorView }>(
+      `/api/proctor/student/${encodeURIComponent(studentId)}/remove`,
+      json({ token }),
+    ),
+
   exportUrl: (token: string) => `/api/proctor/export?token=${encodeURIComponent(token)}`,
 
   streamUrl: (role: 'student' | 'proctor', token: string, studentId?: string) => {

@@ -1,5 +1,12 @@
 export type ExamStatus = 'waiting' | 'running' | 'ended';
-export type StudentStatus = 'joined' | 'coding' | 'partial' | 'submitted' | 'forced' | 'absent';
+export type StudentStatus =
+  | 'joined'
+  | 'coding'
+  | 'partial'
+  | 'submitted'
+  | 'forced'
+  | 'absent'
+  | 'removed';
 
 export interface LanguageInfo {
   id: string;

@@ -264,6 +264,20 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
     }
   };
 
+  const removeStudent = async (student: ProctorStudent) => {
+    const label = `${student.name}（${student.studentNo}）`;
+    if (
+      !window.confirm(
+        `确定将 ${label} 从本场考试剔除？\n\n该考生会立即被移出考场，成绩和代码不再计入统计和导出，且不能重新进入本场考试。\n\n重置本场后可重新入场。`,
+      )
+    ) {
+      return;
+    }
+    if (await runAction('remove', () => api.removeStudent(token, student.id))) {
+      setToast(`已剔除 ${student.name}`);
+    }
+  };
+
   const openSettings = () => {
     if (!exam) return;
     setSettingsError('');
@@ -775,11 +789,25 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
                   个人事件 {selectedEvents.length}
                 </button>
               </div>
-              {selected.status !== 'submitted' && selected.status !== 'forced' && (
-                <button type="button" className="button danger small" onClick={() => void forceSubmit(selected)}>
-                  强制交卷
+              <div className="drawer-action-buttons">
+                {selected.status !== 'submitted' && selected.status !== 'forced' && (
+                  <button
+                    type="button"
+                    className="button danger small"
+                    onClick={() => void forceSubmit(selected)}
+                  >
+                    强制交卷
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="button danger small"
+                  onClick={() => void removeStudent(selected)}
+                  disabled={busy !== null}
+                >
+                  剔除考生
                 </button>
-              )}
+              </div>
             </div>
 
             {detailTab === 'code' && (
