@@ -205,10 +205,11 @@ export class Store {
     if (String(code ?? '').trim().toUpperCase() !== String(exam.joinCode).toUpperCase()) {
       throw new Error('考试码不正确');
     }
-    const cleanName = safeText(name, 30);
-    const cleanNo = safeText(studentNo, 30);
+    const cleanName = safeText(name, 200);
+    const cleanNo = safeText(studentNo, 200);
     if (!cleanName) throw new Error('请填写姓名');
-    if (cleanNo.length < 2) throw new Error('请填写学号');
+    if ([...cleanName].length > 12) throw new Error('姓名不能超过 12 个字符');
+    if ([...cleanNo].length !== 12) throw new Error('学号必须为 12 位');
 
     const existing = this.data.students.find((item) => item.studentNo === cleanNo);
     if (existing) {

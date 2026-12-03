@@ -133,13 +133,18 @@ export function createApp() {
   app.post(
     '/api/student/join',
     asyncRoute(async (req, res) => {
-      const student = store.joinStudent(req.body ?? {});
-      scheduleBroadcast(0);
-      res.json({
-        studentId: student.id,
-        token: student.token,
-        state: store.studentView(student.id),
-      });
+      try {
+        const student = store.joinStudent(req.body ?? {});
+        scheduleBroadcast(0);
+        res.json({
+          studentId: student.id,
+          token: student.token,
+          state: store.studentView(student.id),
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '进入考场失败';
+        res.status(400).json({ error: message });
+      }
     }),
   );
 

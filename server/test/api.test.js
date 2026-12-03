@@ -63,7 +63,7 @@ test('exam API: auth, run, submit, hidden-test redaction, proctor view', async (
 
   const joined = await call('POST', '/api/student/join', {
     name: '测试学生',
-    studentNo: 'S001',
+    studentNo: '202600000001',
     code: 'TESTCODE',
   });
   assert.equal(joined.response.status, 200);
@@ -120,7 +120,7 @@ test('exam API: auth, run, submit, hidden-test redaction, proctor view', async (
 test('exam API: force submit and CSV export', async () => {
   const joined = await call('POST', '/api/student/join', {
     name: '被强制交卷',
-    studentNo: 'S002',
+    studentNo: '202600000002',
     code: 'TESTCODE',
   });
   assert.equal(joined.response.status, 200);
@@ -137,13 +137,31 @@ test('exam API: force submit and CSV export', async () => {
   const text = await csv.text();
   assert.equal(csv.status, 200);
   assert.match(text, /学号/);
-  assert.match(text, /S002/);
+  assert.match(text, /202600000002/);
+});
+
+test('exam API: rejects a non-12-digit student number and a name over 12 characters', async () => {
+  const badNumber = await call('POST', '/api/student/join', {
+    name: '测试学生',
+    studentNo: '20260000001',
+    code: 'TESTCODE',
+  });
+  assert.equal(badNumber.response.status, 400);
+  assert.match(badNumber.json.error, /12/);
+
+  const badName = await call('POST', '/api/student/join', {
+    name: '一二三四五六七八九十一二三',
+    studentNo: '202600000004',
+    code: 'TESTCODE',
+  });
+  assert.equal(badName.response.status, 400);
+  assert.match(badName.json.error, /姓名/);
 });
 
 test('exam API: code and submit are accepted in the short end-of-exam grace window', async () => {
   const joined = await call('POST', '/api/student/join', {
     name: '自动交卷学生',
-    studentNo: 'S003',
+    studentNo: '202600000003',
     code: 'TESTCODE',
   });
   assert.equal(joined.response.status, 200);

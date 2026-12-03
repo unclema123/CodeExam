@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api';
 import type { JoinResponse, PublicConfig } from '../types';
 import { classNames, examStatusText, formatTime } from '../utils';
@@ -15,6 +15,25 @@ export default function StudentEntry({ onJoined }: StudentEntryProps) {
   const [examCode, setExamCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [touched, setTouched] = useState({ name: false, studentNo: false });
+  const nameRef = useRef<HTMLInputElement>(null);
+  const studentNoRef = useRef<HTMLInputElement>(null);
+
+  const trimmedName = name.trim();
+  const trimmedStudentNo = studentNo.trim();
+  const nameLength = [...trimmedName].length;
+  const studentNoLength = [...trimmedStudentNo].length;
+  const nameError = touched.name
+    ? !trimmedName
+      ? '请填写姓名'
+      : nameLength > 12
+        ? `姓名最多 12 个字符（当前 ${nameLength} 个）`
+        : ''
+    : '';
+  const studentNoError =
+    touched.studentNo && studentNoLength !== 12
+      ? `学号必须为 12 位（当前 ${studentNoLength} 位）`
+      : '';
 
   const loadConfig = async () => {
     setConfigError('');
@@ -33,10 +52,19 @@ export default function StudentEntry({ onJoined }: StudentEntryProps) {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    setTouched({ name: true, studentNo: true });
+    if (!trimmedName || nameLength > 12) {
+      nameRef.current?.focus();
+      return;
+    }
+    if (studentNoLength !== 12) {
+      studentNoRef.current?.focus();
+      return;
+    }
     setError('');
     setBusy(true);
     try {
-      const data = await api.joinStudent(name.trim(), studentNo.trim(), examCode.trim());
+      const data = await api.joinStudent(trimmedName, trimmedStudentNo, examCode.trim());
       onJoined(data);
     } catch (caught) {
       setError(caught instanceof ApiError || caught instanceof Error ? caught.message : '进入考场失败');
@@ -96,23 +124,43 @@ export default function StudentEntry({ onJoined }: StudentEntryProps) {
                 <label>
                   姓名
                   <input
+                    ref={nameRef}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
+                    onBlur={() => setTouched((current) => ({ ...current, name: true }))}
                     placeholder="例如：张三"
                     autoComplete="name"
+                    aria-invalid={nameError ? true : undefined}
+                    aria-describedby="student-name-rule"
                     required
                   />
+                  <span
+                    id="student-name-rule"
+                    className={nameError ? 'field-error' : 'field-hint'}
+                  >
+                    {nameError || '最多 12 个字符'}
+                  </span>
                 </label>
                 <div className="form-row">
                   <label>
                     学号
                     <input
+                      ref={studentNoRef}
                       value={studentNo}
                       onChange={(event) => setStudentNo(event.target.value)}
-                      placeholder="例如：20260001"
+                      onBlur={() => setTouched((current) => ({ ...current, studentNo: true }))}
+                      placeholder="例如：202600000001"
                       autoComplete="off"
+                      aria-invalid={studentNoError ? true : undefined}
+                      aria-describedby="student-no-rule"
                       required
                     />
+                    <span
+                      id="student-no-rule"
+                      className={studentNoError ? 'field-error' : 'field-hint'}
+                    >
+                      {studentNoError || '必须为 12 位'}
+                    </span>
                   </label>
                   <label>
                     考试码
