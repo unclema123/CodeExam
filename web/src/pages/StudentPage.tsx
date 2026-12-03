@@ -48,6 +48,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const [toast, setToast] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [questionMenuOpen, setQuestionMenuOpen] = useState(false);
 
   const initialized = useRef(false);
   const viewRef = useRef<StudentView | null>(null);
@@ -61,6 +62,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const timeNotified = useRef(false);
   const eventThrottle = useRef<Record<string, number>>({});
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
+  const questionMenuRef = useRef<HTMLDivElement | null>(null);
 
   const showNotice = useCallback((message: string) => {
     setToast(message);
@@ -367,7 +369,24 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     showNotice('考试时间到，未提交的题目不能再作答');
   }, [remaining, showNotice, view]);
 
+  useEffect(() => {
+    if (!questionMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!questionMenuRef.current?.contains(event.target as Node)) setQuestionMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setQuestionMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [questionMenuOpen]);
+
   const handleQuestionChange = (nextQuestionId: string) => {
+    setQuestionMenuOpen(false);
     const current = viewRef.current;
     if (!current || busyRef.current || nextQuestionId === questionRef.current) return;
     const nextQuestion = current.exam.questions.find((question) => question.id === nextQuestionId);
@@ -614,6 +633,58 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
           <button type="button" className="icon-button" onClick={() => void toggleFullscreen()} title="切换全屏">
             {fullscreen ? '⤡' : '⛶'}
           </button>
+          <div className="question-picker-wrap" ref={questionMenuRef}>
+            <button
+              type="button"
+              className={classNames('question-picker', questionMenuOpen && 'open')}
+              onClick={() => setQuestionMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={questionMenuOpen}
+              aria-label={`当前第 ${activeIndex + 1} 题，共 ${totalQuestions} 题；单击选择题号`}
+              title="选择题号"
+            >
+              <span className="question-picker-label">题号</span>
+              <strong>{activeIndex + 1}</strong>
+              <span className="question-picker-total">/ {totalQuestions}</span>
+              <span className="question-picker-caret" aria-hidden="true">
+                ▾
+              </span>
+            </button>
+            {questionMenuOpen && (
+              <div className="question-menu" role="menu" aria-label="选择题目">
+                <div className="question-menu-head">
+                  <strong>全部题目</strong>
+                  <span>
+                    {answered}/{totalQuestions} 已提交
+                  </span>
+                </div>
+                <div className="question-menu-grid">
+                  {view.exam.questions.map((question, index) => {
+                    const done = view.student.submittedQuestionIds?.includes(question.id);
+                    return (
+                      <button
+                        type="button"
+                        key={question.id}
+                        role="menuitem"
+                        className={classNames(
+                          'question-menu-item',
+                          question.id === activeQuestion.id && 'active',
+                          done && 'done',
+                        )}
+                        onClick={() => handleQuestionChange(question.id)}
+                        disabled={busy !== null}
+                        title={`第 ${index + 1} 题：${question.title}${done ? '（已提交）' : ''}`}
+                        aria-current={question.id === activeQuestion.id ? 'true' : undefined}
+                      >
+                        <span>{index + 1}</span>
+                        {done && <small>✓</small>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
           <button type="button" className="text-button" onClick={exit}>
             退出
           </button>
@@ -657,37 +728,6 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
           </button>
         </div>
       )}
-
-      <nav className="question-nav" aria-label="题目列表">
-        <div className="question-nav-head">
-          <span>题目</span>
-          <span>
-            {answered}/{totalQuestions} 已提交
-          </span>
-        </div>
-        <div className="question-nav-list">
-          {view.exam.questions.map((question, index) => {
-            const done = view.student.submittedQuestionIds?.includes(question.id);
-            return (
-              <button
-                type="button"
-                key={question.id}
-                className={classNames(
-                  'question-chip',
-                  question.id === activeQuestion.id && 'active',
-                  done && 'done',
-                )}
-                onClick={() => handleQuestionChange(question.id)}
-                disabled={busy !== null}
-                title={question.title}
-              >
-                <span>{index + 1}</span>
-                {done && <small>✓</small>}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
 
       <main className="exam-grid">
         <section className="problem-panel">
