@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { editor as MonacoEditor } from 'monaco-editor';
 import { api, ApiError } from '../api';
 import CodeEditor from '../components/CodeEditor';
@@ -26,6 +27,25 @@ interface StudentPageProps {
 type Busy = 'run' | 'submit' | null;
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 const RUN_PANEL_KEY = 'codeexam-run-panel';
+const READING_SCALE_KEY = 'codeexam-reading-scale';
+const READING_SCALE_MIN = 0.85;
+const READING_SCALE_MAX = 1.5;
+const READING_SCALE_DEFAULT = 1;
+
+function loadReadingScale() {
+  try {
+    const raw = window.localStorage.getItem(READING_SCALE_KEY);
+    if (raw !== null && raw.trim() !== '') {
+      const value = Number(raw);
+      if (Number.isFinite(value)) {
+        return Math.min(READING_SCALE_MAX, Math.max(READING_SCALE_MIN, value));
+      }
+    }
+  } catch {
+    // storage can be disabled; use the default
+  }
+  return READING_SCALE_DEFAULT;
+}
 
 export default function StudentPage({ session, onExit }: StudentPageProps) {
   const [view, setView] = useState<StudentView | null>(null);
@@ -49,6 +69,8 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const [fullscreen, setFullscreen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [questionMenuOpen, setQuestionMenuOpen] = useState(false);
+  const [readingScale, setReadingScale] = useState(loadReadingScale);
+  const [fontMenuOpen, setFontMenuOpen] = useState(false);
 
   const initialized = useRef(false);
   const removedRef = useRef(false);
@@ -64,6 +86,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const eventThrottle = useRef<Record<string, number>>({});
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
   const questionMenuRef = useRef<HTMLDivElement | null>(null);
+  const fontMenuRef = useRef<HTMLDivElement | null>(null);
 
   const showNotice = useCallback((message: string) => {
     setToast(message);
@@ -396,6 +419,35 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     };
   }, [questionMenuOpen]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(READING_SCALE_KEY, String(readingScale));
+    } catch {
+      // storage can be disabled; the current session still uses the selected size
+    }
+  }, [readingScale]);
+
+  useEffect(() => {
+    if (!fontMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!fontMenuRef.current?.contains(event.target as Node)) setFontMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFontMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [fontMenuOpen]);
+
+  const applyReadingScale = (value: number) => {
+    const next = Math.min(READING_SCALE_MAX, Math.max(READING_SCALE_MIN, value));
+    setReadingScale(Math.round(next * 100) / 100);
+  };
+
   const handleQuestionChange = (nextQuestionId: string) => {
     setQuestionMenuOpen(false);
     const current = viewRef.current;
@@ -614,6 +666,14 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const answered = view.student.answeredCount ?? 0;
   const totalQuestions = view.student.questionCount ?? view.exam.questions.length;
   const allSubmitted = view.student.status === 'submitted' || view.student.status === 'forced';
+  const readingPercent = Math.round(readingScale * 100);
+  const readingStyle = {
+    '--reading-title': `${(26 * readingScale).toFixed(2)}px`,
+    '--reading-statement': `${(16 * readingScale).toFixed(2)}px`,
+    '--reading-spec': `${(14 * readingScale).toFixed(2)}px`,
+    '--reading-label': `${(11 * readingScale).toFixed(2)}px`,
+    '--reading-meta': `${(12 * readingScale).toFixed(2)}px`,
+  } as CSSProperties;
 
   return (
     <div className="exam-shell">
@@ -741,18 +801,95 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
       )}
 
       <main className="exam-grid">
-        <section className="problem-panel">
+        <section className="problem-panel" style={readingStyle}>
           <div className="panel-heading">
-            <div>
+            <div className="panel-title">
               <span className="panel-kicker">
                 PROBLEM {activeIndex + 1} / {view.exam.questions.length}
               </span>
               <h1>{activeQuestion.title}</h1>
             </div>
-            <span className="problem-score">本题 100 分</span>
+            <div className="problem-head-actions">
+              <div className="font-size-wrap" ref={fontMenuRef}>
+                <button
+                  type="button"
+                  className={classNames('font-size-trigger', fontMenuOpen && 'open')}
+                  onClick={() => setFontMenuOpen((open) => !open)}
+                  aria-haspopup="dialog"
+                  aria-expanded={fontMenuOpen}
+                  aria-label={`题目字号 ${readingPercent}%；点击调整`}
+                  title="调整题目字号"
+                >
+                  <span>字号</span>
+                  <strong>{readingPercent}%</strong>
+                  <span className="font-size-caret" aria-hidden="true">
+                    ▾
+                  </span>
+                </button>
+                {fontMenuOpen && (
+                  <div className="font-menu" role="dialog" aria-label="题目字号设置">
+                    <div className="font-menu-head">
+                      <div>
+                        <strong>题目字号</strong>
+                        <span>只影响题目阅读区</span>
+                      </div>
+                      <b>{readingPercent}%</b>
+                    </div>
+                    <div className="font-slider-row">
+                      <span className="font-small">A</span>
+                      <input
+                        type="range"
+                        min={READING_SCALE_MIN * 100}
+                        max={READING_SCALE_MAX * 100}
+                        step={1}
+                        value={readingPercent}
+                        onChange={(event) => applyReadingScale(Number(event.target.value) / 100)}
+                        aria-label="拖动调整题目字号"
+                        aria-valuetext={`${readingPercent}%`}
+                      />
+                      <span className="font-large">A</span>
+                    </div>
+                    <div className="font-preset-row">
+                      {[
+                        { label: '小', value: 0.9 },
+                        { label: '标准', value: 1 },
+                        { label: '大', value: 1.15 },
+                        { label: '特大', value: 1.3 },
+                      ].map((preset) => (
+                        <button
+                          type="button"
+                          key={preset.label}
+                          className={classNames(
+                            'font-preset',
+                            Math.abs(readingScale - preset.value) < 0.005 && 'active',
+                          )}
+                          onClick={() => applyReadingScale(preset.value)}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="font-menu-foot">
+                      <span>85% – 150%</span>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => applyReadingScale(READING_SCALE_DEFAULT)}
+                      >
+                        恢复默认
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <span className="problem-score">本题 100 分</span>
+            </div>
           </div>
           <div className="problem-body">
-            <p className="problem-statement">{activeQuestion.statement}</p>
+            <div className="problem-section">
+              <h2 className="problem-section-title">题目描述</h2>
+              <p className="problem-statement">{activeQuestion.statement}</p>
+            </div>
 
             <div className="spec-grid">
               <div className="spec">
