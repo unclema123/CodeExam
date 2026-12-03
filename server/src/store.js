@@ -282,6 +282,7 @@ export class Store {
     const request = {
       id: crypto.randomUUID(),
       token: randomToken(),
+      shortCode: crypto.randomBytes(5).toString('base64url'),
       joinCode: code,
       proctorKey: key,
       status: 'pending',
@@ -304,7 +305,9 @@ export class Store {
   }
 
   getCredentialRequest(token) {
-    const request = (this.data.credentialRequests ?? []).find((item) => item.token === token);
+    const request = (this.data.credentialRequests ?? []).find(
+      (item) => item.token === token || (item.shortCode && item.shortCode === token),
+    );
     if (!request) return null;
     if (request.status === 'pending' && request.expiresAt <= now()) {
       request.status = 'expired';

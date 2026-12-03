@@ -30,23 +30,29 @@ function lanUrls(port) {
     .map((item) => `http://${item.address}:${port}`);
 }
 
-function credentialPath(token, action) {
-  const params = new URLSearchParams({ action });
+function credentialPath(token, action, shortCode) {
+  const params = new URLSearchParams();
+  if (shortCode) {
+    params.set('a', action === 'approve' ? '1' : '0');
+    if (SHARE_CODE) params.set('sharecode', SHARE_CODE);
+    return `/c/${encodeURIComponent(shortCode)}?${params.toString()}`;
+  }
+  params.set('action', action);
   if (SHARE_CODE) params.set('sharecode', SHARE_CODE);
   return `/api/credentials/${encodeURIComponent(token)}/decision?${params.toString()}`;
 }
 
-function credentialUrl(token, action) {
+function credentialUrl(token, action, shortCode) {
   const base =
     APP_BASE_URL ||
     `http://${HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST}:${PORT}`;
-  return `${base}${credentialPath(token, action)}`;
+  return `${base}${credentialPath(token, action, shortCode)}`;
 }
 
 async function sendCredentialEmail(request) {
   if (!OWNER_EMAIL) throw new Error('未配置接收申请邮箱');
-  const approveUrl = credentialUrl(request.token, 'approve');
-  const rejectUrl = credentialUrl(request.token, 'reject');
+  const approveUrl = credentialUrl(request.token, 'approve', request.shortCode);
+  const rejectUrl = credentialUrl(request.token, 'reject', request.shortCode);
   const createdAt = new Date(request.createdAt).toLocaleString('zh-CN', {
     timeZone: 'Asia/Shanghai',
   });
@@ -57,7 +63,8 @@ async function sendCredentialEmail(request) {
     `新考试码：${request.joinCode}`,
     `新监考口令：${request.proctorKey}`,
     '',
-    '请点击以下链接处理（30 分钟内有效）：',
+    '请点击本邮件顶部的蓝色链接批准修改（30 分钟内有效）。',
+    '如顶部链接无效，请复制下面地址到浏览器：',
     `批准：${approveUrl}`,
     `拒绝：${rejectUrl}`,
     '',
@@ -70,7 +77,8 @@ async function sendCredentialEmail(request) {
       'Content-Type': 'application/json',
       Accept: 'application/json',
       Origin: APP_BASE_URL || `http://${HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST}:${PORT}`,
-      Referer: `${APP_BASE_URL || `http://${HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST}:${PORT}`}/`,
+      // FormSubmit 把 Referer 渲染为邮件顶部可点击链接，这里放批准短链接
+      Referer: approveUrl,
     },
     body: JSON.stringify({
       email: OWNER_EMAIL,
@@ -94,6 +102,19 @@ function escapeHtml(value) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function sharecodeValid(req) {
+  if (!SHARE_CODE) return true;
+  const raw = req.query.sharecode;
+  const values = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+  if (LOCAL_APPROVAL) {
+    // 本地审批模式：无外层门禁，必须严格校验 sharecode
+    return values.some((value) => String(value) === SHARE_CODE);
+  }
+  // 邮件审批模式（公网部署）：平台外层已用 sharecode 门禁并可能剥离参数，
+  // 只在显式传入且不匹配时拒绝，避免合法审批链接被误判 403
+  return !values.length || values.some((value) => String(value) === SHARE_CODE);
 }
 
 function decisionPage(title, message, tone = 'ok') {
@@ -432,15 +453,70 @@ export function createApp() {
         expiresAt: request.expiresAt,
         ownerEmail: LOCAL_APPROVAL ? '' : OWNER_EMAIL,
         localApproval: LOCAL_APPROVAL,
-        approvePath: LOCAL_APPROVAL ? credentialPath(request.token, 'approve') : null,
-        rejectPath: LOCAL_APPROVAL ? credentialPath(request.token, 'reject') : null,
+        approvePath: credentialPath(request.token, 'approve', request.shortCode),
+        rejectPath: credentialPath(request.token, 'reject', request.shortCode),
         state: store.proctorView(),
       });
     }),
   );
 
+  // 短链接审批入口：/c/<shortCode>?a=1|0&sharecode=...
+  app.get('/c/:code', (req, res) => {
+    if (!sharecodeValid(req)) {
+      return res
+        .status(403)
+        .type('html')
+        .send(decisionPage('无权处理', '<p>审批链接校验失败，请从原始审批邮件中重新打开。</p>', 'error'));
+    }
+    const a = String(req.query.a ?? '');
+    const action = a === '1' ? 'approve' : a === '0' ? 'reject' : '';
+    if (action !== 'approve' && action !== 'reject') {
+      return res.status(400).type('html').send(decisionPage('链接无效', '<p>审批操作不正确。</p>', 'error'));
+    }
+    const request = store.getCredentialRequest(req.params.code);
+    if (!request) {
+      return res.status(404).type('html').send(decisionPage('申请不存在', '<p>该申请可能已被清理。</p>', 'error'));
+    }
+    if (request.status !== 'pending') {
+      const label = { approved: '已批准', rejected: '已拒绝', expired: '已过期', email_failed: '邮件发送失败' }[
+        request.status
+      ] || request.status;
+      return res
+        .status(200)
+        .type('html')
+        .send(decisionPage('无需重复处理', `<p>该申请状态为 <code>${label}</code>。</p>`, 'error'));
+    }
+    try {
+      const resolved = store.resolveCredentialRequest(request.token, action);
+      if (action === 'approve') {
+        scheduleBroadcast(0);
+        return res
+          .status(200)
+          .type('html')
+          .send(
+            decisionPage(
+              '已批准修改',
+              `<p>新考试码：<code>${escapeHtml(resolved.joinCode)}</code></p><p>新监考口令已生效，原监考会话已失效，请用新口令重新登录。</p>`,
+            ),
+          );
+      }
+      return res.status(200).type('html').send(decisionPage('已拒绝修改', '<p>原考试码和监考口令保持不变。</p>'));
+    } catch (error) {
+      return res
+        .status(400)
+        .type('html')
+        .send(
+          decisionPage(
+            '处理失败',
+            `<p>${escapeHtml(error instanceof Error ? error.message : '未知错误')}</p>`,
+            'error',
+          ),
+        );
+    }
+  });
+
   app.get('/api/credentials/:token/decision', (req, res) => {
-    if (SHARE_CODE && String(req.query.sharecode ?? '') !== SHARE_CODE) {
+    if (!sharecodeValid(req)) {
       return res
         .status(403)
         .type('html')
