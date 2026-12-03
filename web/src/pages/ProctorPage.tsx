@@ -39,6 +39,20 @@ interface SettingsState {
   hiddenTestsText: string;
 }
 
+interface CredentialFormState {
+  currentKey: string;
+  joinCode: string;
+  proctorKey: string;
+  confirmKey: string;
+}
+
+const EMPTY_CREDENTIAL_FORM: CredentialFormState = {
+  currentKey: '',
+  joinCode: '',
+  proctorKey: '',
+  confirmKey: '',
+};
+
 function parseTests(text: string, label: string) {
   let parsed: unknown;
   try {
@@ -71,6 +85,9 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<SettingsState | null>(null);
   const [settingsError, setSettingsError] = useState('');
+  const [credentialOpen, setCredentialOpen] = useState(false);
+  const [credentialForm, setCredentialForm] = useState<CredentialFormState>(EMPTY_CREDENTIAL_FORM);
+  const [credentialError, setCredentialError] = useState('');
   const [toast, setToast] = useState('');
   const selectedRef = useRef<string | null>(null);
 
@@ -257,6 +274,54 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
     }
   };
 
+  const openCredentialModal = () => {
+    setCredentialError('');
+    setCredentialForm({ ...EMPTY_CREDENTIAL_FORM, joinCode: exam?.joinCode ?? '' });
+    setCredentialOpen(true);
+  };
+
+  const submitCredentialChange = async () => {
+    setCredentialError('');
+    const { currentKey, joinCode, proctorKey, confirmKey } = credentialForm;
+    if (!currentKey) {
+      setCredentialError('请输入当前监考口令以验证身份');
+      return;
+    }
+    if (joinCode.trim().length < 4) {
+      setCredentialError('新考试码至少 4 位');
+      return;
+    }
+    if (proctorKey.length < 8) {
+      setCredentialError('新监考口令至少 8 位');
+      return;
+    }
+    if (proctorKey !== confirmKey) {
+      setCredentialError('两次输入的新监考口令不一致');
+      return;
+    }
+    setBusy('credentials');
+    try {
+      const response = await api.requestCredentialChange(token, {
+        currentKey,
+        joinCode: joinCode.trim().toUpperCase(),
+        proctorKey,
+        confirmKey,
+      });
+      applyView(response.state);
+      setCredentialOpen(false);
+      setCredentialForm(EMPTY_CREDENTIAL_FORM);
+      setToast(`审批申请已发送至 ${response.ownerEmail}`);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) {
+        setCredentialError('当前监考口令不正确，请重新输入');
+        return;
+      }
+      setCredentialError(caught instanceof Error ? caught.message : '提交申请失败');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const openStudent = (student: ProctorStudent) => {
     selectedRef.current = student.id;
     setSelectedId(student.id);
@@ -366,6 +431,9 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
             )}
             <button type="button" className="button ghost" onClick={openSettings}>
               试卷设置
+            </button>
+            <button type="button" className="button ghost" onClick={openCredentialModal}>
+              修改凭据
             </button>
             <a className="button ghost" href={api.exportUrl(token)} target="_blank" rel="noreferrer">
               导出 CSV
@@ -633,6 +701,127 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
               </div>
             )}
           </aside>
+        </div>
+      )}
+
+      {credentialOpen && (
+        <div className="modal-backdrop" onClick={() => setCredentialOpen(false)}>
+          <div className="settings-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <span className="panel-kicker">CREDENTIALS</span>
+                <h2>修改考试码 / 监考口令</h2>
+                <p>
+                  提交后会向管理员邮箱发送审批申请；需输入当前监考口令验证身份，
+                  批准后立即生效。
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setCredentialOpen(false)}
+                aria-label="关闭"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="settings-body">
+              <div className="form-row">
+                <label>
+                  当前监考口令（身份验证）
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder="请输入当前口令"
+                    value={credentialForm.currentKey}
+                    onChange={(event) =>
+                      setCredentialForm({ ...credentialForm, currentKey: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  新考试码
+                  <input
+                    placeholder="至少 4 位"
+                    value={credentialForm.joinCode}
+                    onChange={(event) =>
+                      setCredentialForm({ ...credentialForm, joinCode: event.target.value })
+                    }
+                    disabled={exam?.status === 'running'}
+                  />
+                </label>
+              </div>
+
+              <div className="form-row">
+                <label>
+                  新监考口令
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="至少 8 位"
+                    value={credentialForm.proctorKey}
+                    onChange={(event) =>
+                      setCredentialForm({ ...credentialForm, proctorKey: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  确认新监考口令
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="再次输入新口令"
+                    value={credentialForm.confirmKey}
+                    onChange={(event) =>
+                      setCredentialForm({ ...credentialForm, confirmKey: event.target.value })
+                    }
+                  />
+                </label>
+              </div>
+
+              <div className="settings-section">
+                <div className="section-label">最近审批记录</div>
+                {(view?.credentialRequests ?? []).length ? (
+                  (view?.credentialRequests ?? []).slice(0, 5).map((item) => (
+                    <div className="section-note" key={item.id}>
+                      {formatDateTime(item.createdAt)} · 新考试码 {item.joinCode} ·{' '}
+                      {
+                        ({
+                          pending: '待审批',
+                          approved: '已批准',
+                          rejected: '已拒绝',
+                          expired: '已过期',
+                          email_failed: '邮件发送失败',
+                        } as Record<string, string>)[item.status] ?? item.status
+                      }
+                    </div>
+                  ))
+                ) : (
+                  <div className="section-note">暂无修改申请。</div>
+                )}
+              </div>
+
+              {credentialError && <div className="inline-error">{credentialError}</div>}
+              {exam?.status === 'running' && (
+                <div className="section-note">考试进行中不能修改凭据，请结束或重置后再提交申请。</div>
+              )}
+            </div>
+
+            <div className="modal-foot">
+              <button type="button" className="button ghost" onClick={() => setCredentialOpen(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => void submitCredentialChange()}
+                disabled={busy !== null || exam?.status === 'running'}
+              >
+                {busy === 'credentials' ? '提交中…' : '提交审批申请'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

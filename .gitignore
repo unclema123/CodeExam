@@ -7,3 +7,4 @@ server/.runs/
 .env
 .vite/
 release/CodeExam-Windows/
+web/dist-check-*/

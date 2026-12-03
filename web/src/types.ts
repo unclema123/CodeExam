@@ -133,11 +133,21 @@ export interface ExamStats {
   violationCount: number;
 }
 
+export interface CredentialRequestSummary {
+  id: string;
+  joinCode: string;
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'email_failed';
+  createdAt: number;
+  expiresAt: number;
+  resolvedAt: number | null;
+}
+
 export interface ProctorView {
   exam: ExamFull;
   students: ProctorStudent[];
   events: ExamEvent[];
   stats: ExamStats;
+  credentialRequests: CredentialRequestSummary[];
   languages: LanguageInfo[];
   serverTime: number;
 }

@@ -59,6 +59,8 @@ function normalizeLoaded(data) {
   data.events = Array.isArray(data.events) ? data.events : [];
   data.submissions = Array.isArray(data.submissions) ? data.submissions : [];
   data.proctorTokens = Array.isArray(data.proctorTokens) ? data.proctorTokens : [];
+  data.proctorKey = safeText(data.proctorKey ?? proctorKey(), 128) || proctorKey();
+  data.credentialRequests = Array.isArray(data.credentialRequests) ? data.credentialRequests : [];
   data.starterCodes = data.starterCodes && typeof data.starterCodes === 'object' ? data.starterCodes : {};
   data.exam.allowedLanguages = Array.isArray(data.exam.allowedLanguages)
     ? data.exam.allowedLanguages
@@ -182,10 +184,79 @@ export class Store {
   }
 
   checkProctorKey(key) {
-    const expected = Buffer.from(proctorKey());
+    const expected = Buffer.from(this.data.proctorKey ?? proctorKey());
     const actual = Buffer.from(String(key ?? ''));
     if (expected.length !== actual.length) return false;
     return crypto.timingSafeEqual(expected, actual);
+  }
+
+  requestCredentialChange({ currentKey, joinCode, proctorKey: newKey, requestedBy }) {
+    if (this.data.exam.status === 'running') throw new Error('考试进行中不能修改考试码或监考口令');
+    if (!this.checkProctorKey(currentKey)) {
+      const error = new Error('当前监考口令不正确');
+      error.code = 'INVALID_CURRENT_KEY';
+      throw error;
+    }
+    const code = safeText(joinCode, 30).toUpperCase();
+    if (code.length < 4) throw new Error('新考试码至少 4 位');
+    const key = safeText(newKey, 128);
+    if (key.length < 8) throw new Error('新监考口令至少 8 位');
+    if (key === this.data.proctorKey) throw new Error('新监考口令不能与当前口令相同');
+
+    const request = {
+      id: crypto.randomUUID(),
+      token: randomToken(),
+      joinCode: code,
+      proctorKey: key,
+      status: 'pending',
+      createdAt: now(),
+      expiresAt: now() + 30 * 60 * 1000,
+      requestedBy: safeText(requestedBy, 80) || '监考端',
+    };
+    this.data.credentialRequests = (this.data.credentialRequests ?? [])
+      .filter((item) => item.status === 'pending' && item.expiresAt > now())
+      .concat(request)
+      .slice(-20);
+    this.saveSoon();
+    return clone(request);
+  }
+
+  markCredentialRequestEmailFailed(token) {
+    const request = (this.data.credentialRequests ?? []).find((item) => item.token === token);
+    if (request && request.status === 'pending') request.status = 'email_failed';
+    this.saveSoon();
+  }
+
+  getCredentialRequest(token) {
+    const request = (this.data.credentialRequests ?? []).find((item) => item.token === token);
+    if (!request) return null;
+    if (request.status === 'pending' && request.expiresAt <= now()) {
+      request.status = 'expired';
+      this.saveSoon();
+    }
+    return clone(request);
+  }
+
+  resolveCredentialRequest(token, action) {
+    const request = (this.data.credentialRequests ?? []).find((item) => item.token === token);
+    if (!request) throw new Error('申请不存在');
+    if (request.status !== 'pending') throw new Error('申请已处理或已失效');
+    if (request.expiresAt <= now()) {
+      request.status = 'expired';
+      this.saveSoon();
+      throw new Error('申请已过期');
+    }
+    if (action === 'approve') {
+      this.data.exam.joinCode = request.joinCode;
+      this.data.proctorKey = request.proctorKey;
+      this.data.proctorTokens = [];
+      request.status = 'approved';
+    } else {
+      request.status = 'rejected';
+    }
+    request.resolvedAt = now();
+    this.saveSoon();
+    return clone(request);
   }
 
   issueProctorToken() {
@@ -526,6 +597,17 @@ export class Store {
         averageScore,
         violationCount,
       },
+      credentialRequests: (this.data.credentialRequests ?? [])
+        .slice(-10)
+        .reverse()
+        .map((item) => ({
+          id: item.id,
+          joinCode: item.joinCode,
+          status: item.status,
+          createdAt: item.createdAt,
+          expiresAt: item.expiresAt,
+          resolvedAt: item.resolvedAt ?? null,
+        })),
       languages: this.languages(),
       serverTime: now(),
     };

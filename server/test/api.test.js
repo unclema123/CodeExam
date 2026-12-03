@@ -8,6 +8,8 @@ const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-exam-api-'));
 process.env.DB_PATH = path.join(dbDir, 'db.json');
 process.env.PROCTOR_KEY = 'test-proctor-key';
 process.env.EXAM_CODE = 'TESTCODE';
+process.env.SHARE_CODE = 'test-share-code';
+delete process.env.OWNER_EMAIL;
 
 const { startServer } = await import('../src/index.js');
 const { store } = await import('../src/store.js');
@@ -189,4 +191,45 @@ test('exam API: code and submit are accepted in the short end-of-exam grace wind
   assert.equal(submitted.response.status, 200);
   assert.equal(submitted.json.result.score, 100);
   assert.equal(submitted.json.state.student.status, 'submitted');
+});
+
+test('exam API: credential changes require email config and a valid approval link', async () => {
+  const login = await call('POST', '/api/proctor/login', { key: 'test-proctor-key' });
+  const proctorToken = login.json.token;
+
+  const unavailable = await call('POST', '/api/proctor/credentials/request', {
+    token: proctorToken,
+    currentKey: 'test-proctor-key',
+    joinCode: 'NEWCODE1',
+    proctorKey: 'new-proctor-key',
+    confirmKey: 'new-proctor-key',
+  });
+  assert.equal(unavailable.response.status, 503);
+  assert.match(unavailable.json.error, /OWNER_EMAIL/);
+
+  const request = store.requestCredentialChange({
+    currentKey: 'test-proctor-key',
+    joinCode: 'newcode1',
+    proctorKey: 'new-proctor-key',
+    requestedBy: '测试监考',
+  });
+  assert.equal(request.joinCode, 'NEWCODE1');
+  assert.equal(request.status, 'pending');
+  assert.equal(store.checkProctorKey('new-proctor-key'), false);
+
+  const forbidden = await fetch(
+    `${base}/api/credentials/${encodeURIComponent(request.token)}/decision?action=approve`,
+  );
+  assert.equal(forbidden.status, 403);
+
+  const approvedResponse = await fetch(
+    `${base}/api/credentials/${encodeURIComponent(request.token)}/decision?action=approve&sharecode=test-share-code`,
+  );
+  assert.equal(approvedResponse.status, 200);
+  assert.match(await approvedResponse.text(), /已批准修改/);
+  assert.equal(store.data.exam.joinCode, 'NEWCODE1');
+  assert.equal(store.checkProctorKey('new-proctor-key'), true);
+  assert.equal(store.checkProctorKey('test-proctor-key'), false);
+  assert.equal(store.data.proctorTokens.length, 0);
+  assert.equal(store.proctorView().credentialRequests[0].status, 'approved');
 });

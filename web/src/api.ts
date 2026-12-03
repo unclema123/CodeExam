@@ -111,6 +111,15 @@ export const api = {
       body: JSON.stringify({ token, ...patch }),
     }),
 
+  requestCredentialChange: (
+    token: string,
+    payload: { currentKey: string; joinCode: string; proctorKey: string; confirmKey: string },
+  ) =>
+    request<{ ok: true; requestId: string; expiresAt: number; ownerEmail: string; state: ProctorView }>(
+      '/api/proctor/credentials/request',
+      json({ token, ...payload }),
+    ),
+
   forceSubmit: (token: string, studentId: string) =>
     request<{ ok: true; state: ProctorView }>(
       `/api/proctor/student/${encodeURIComponent(studentId)}/force-submit`,

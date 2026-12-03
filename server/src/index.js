@@ -13,6 +13,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4310);
 const HOST = process.env.HOST || '127.0.0.1';
 const SUBMIT_GRACE_MS = 5_000;
+const OWNER_EMAIL = String(process.env.OWNER_EMAIL || '').trim();
+const APP_BASE_URL = String(process.env.APP_BASE_URL || '').replace(/\/$/, '');
+const SHARE_CODE = String(process.env.SHARE_CODE || '').trim();
 const clients = new Set();
 const runningStudents = new Set();
 let broadcastTimer = null;
@@ -22,6 +25,72 @@ function lanUrls(port) {
     .flat()
     .filter((item) => item && item.family === 'IPv4' && !item.internal && !item.address.startsWith('169.254.'))
     .map((item) => `http://${item.address}:${port}`);
+}
+
+function credentialUrl(token, action) {
+  const base =
+    APP_BASE_URL ||
+    `http://${HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST}:${PORT}`;
+  const params = new URLSearchParams({ action });
+  if (SHARE_CODE) params.set('sharecode', SHARE_CODE);
+  return `${base}/api/credentials/${encodeURIComponent(token)}/decision?${params.toString()}`;
+}
+
+async function sendCredentialEmail(request) {
+  if (!OWNER_EMAIL) throw new Error('未配置接收申请邮箱');
+  const approveUrl = credentialUrl(request.token, 'approve');
+  const rejectUrl = credentialUrl(request.token, 'reject');
+  const createdAt = new Date(request.createdAt).toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+  });
+  const message = [
+    'CodeExam 凭据修改申请',
+    `申请时间：${createdAt}`,
+    `申请人：${request.requestedBy}`,
+    `新考试码：${request.joinCode}`,
+    `新监考口令：${request.proctorKey}`,
+    '',
+    '请点击以下链接处理（30 分钟内有效）：',
+    `批准：${approveUrl}`,
+    `拒绝：${rejectUrl}`,
+    '',
+    '批准后新考试码和监考口令立即生效，所有监考会话会失效，需要用新口令重新登录。',
+  ].join('\n');
+  const response = await fetch(`https://formsubmit.co/ajax/${OWNER_EMAIL}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Origin: APP_BASE_URL || `http://${HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST}:${PORT}`,
+      Referer: `${APP_BASE_URL || `http://${HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST}:${PORT}`}/`,
+    },
+    body: JSON.stringify({
+      email: OWNER_EMAIL,
+      _subject: `【CodeExam】凭据修改申请 · ${request.joinCode}`,
+      _template: 'basic',
+      _captcha: 'false',
+      message,
+    }),
+  });
+  if (!response.ok) throw new Error(`邮件服务返回 HTTP ${response.status}`);
+  const payload = await response.json().catch(() => null);
+  if (payload && (payload.success === false || payload.success === 'false')) {
+    throw new Error(payload.message || '邮件服务拒绝发送');
+  }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function decisionPage(title, message, tone = 'ok') {
+  const color = tone === 'ok' ? '#1a7f37' : '#b42318';
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f7fa;color:#1f2329;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}.card{max-width:520px;padding:36px;border-radius:16px;background:#fff;box-shadow:0 12px 36px rgba(16,24,40,.12)}h1{font-size:22px;margin:0 0 12px;color:${color}}p{line-height:1.7;margin:8px 0;color:#4e5969}code{background:#f2f3f5;padding:2px 6px;border-radius:4px}</style></head><body><div class="card"><h1>${title}</h1>${message}</div></body></html>`;
 }
 
 function now() {
@@ -286,6 +355,91 @@ export function createApp() {
     store.updateExam(req.body ?? {});
     scheduleBroadcast(0);
     res.json({ ok: true, state: store.proctorView() });
+  });
+
+  app.post(
+    '/api/proctor/credentials/request',
+    proctorAuth,
+    asyncRoute(async (req, res) => {
+      if (!OWNER_EMAIL) {
+        return res.status(503).json({ error: '服务器未配置 OWNER_EMAIL，无法发送审批申请' });
+      }
+      let request;
+      try {
+        request = store.requestCredentialChange(req.body ?? {});
+      } catch (error) {
+        const status = error?.code === 'INVALID_CURRENT_KEY' ? 401 : 400;
+        return res.status(status).json({ error: error instanceof Error ? error.message : '提交申请失败' });
+      }
+      try {
+        await sendCredentialEmail(request);
+      } catch (error) {
+        store.markCredentialRequestEmailFailed(request.token);
+        return res.status(502).json({
+          error: `申请已创建，但邮件发送失败：${error instanceof Error ? error.message : '未知错误'}`,
+        });
+      }
+      return res.json({
+        ok: true,
+        requestId: request.id,
+        expiresAt: request.expiresAt,
+        ownerEmail: OWNER_EMAIL,
+        state: store.proctorView(),
+      });
+    }),
+  );
+
+  app.get('/api/credentials/:token/decision', (req, res) => {
+    if (SHARE_CODE && String(req.query.sharecode ?? '') !== SHARE_CODE) {
+      return res
+        .status(403)
+        .type('html')
+        .send(decisionPage('无权处理', '<p>审批链接校验失败，请从原始审批邮件中重新打开。</p>', 'error'));
+    }
+    const action = String(req.query.action ?? '');
+    if (action !== 'approve' && action !== 'reject') {
+      return res.status(400).type('html').send(decisionPage('链接无效', '<p>审批操作不正确。</p>', 'error'));
+    }
+    const request = store.getCredentialRequest(req.params.token);
+    if (!request) {
+      return res.status(404).type('html').send(decisionPage('申请不存在', '<p>该申请可能已被清理。</p>', 'error'));
+    }
+    if (request.status !== 'pending') {
+      const label = { approved: '已批准', rejected: '已拒绝', expired: '已过期', email_failed: '邮件发送失败' }[
+        request.status
+      ] || request.status;
+      return res
+        .status(200)
+        .type('html')
+        .send(decisionPage('无需重复处理', `<p>该申请状态为 <code>${label}</code>。</p>`, 'error'));
+    }
+    try {
+      const resolved = store.resolveCredentialRequest(req.params.token, action);
+      if (action === 'approve') {
+        scheduleBroadcast(0);
+        return res
+          .status(200)
+          .type('html')
+          .send(
+            decisionPage(
+              '已批准修改',
+              `<p>新考试码：<code>${escapeHtml(resolved.joinCode)}</code></p><p>新监考口令已生效，原监考会话已失效，请用新口令重新登录。</p>`,
+            ),
+          );
+      }
+      return res.status(200).type('html').send(decisionPage('已拒绝修改', '<p>原考试码和监考口令保持不变。</p>'));
+    } catch (error) {
+      return res
+        .status(400)
+        .type('html')
+        .send(
+          decisionPage(
+            '处理失败',
+            `<p>${escapeHtml(error instanceof Error ? error.message : '未知错误')}</p>`,
+            'error',
+          ),
+        );
+    }
   });
 
   app.post('/api/proctor/student/:id/force-submit', proctorAuth, (req, res) => {

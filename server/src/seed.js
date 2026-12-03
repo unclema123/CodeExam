@@ -63,6 +63,8 @@ export function createSeed() {
     events: [],
     submissions: [],
     proctorTokens: [],
+    proctorKey: proctorKey(),
+    credentialRequests: [],
     starterCodes: starterCodes(allowed),
   };
 }
