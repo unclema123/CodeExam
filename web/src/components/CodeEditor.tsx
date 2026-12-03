@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import Editor, { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
+import { useTheme } from '../theme';
 import type { Diagnostic } from '../types';
 
 const workerScope = self as unknown as {
@@ -12,11 +13,11 @@ workerScope.MonacoEnvironment = {
 };
 loader.config({ monaco });
 
-let themeReady = false;
+let themesReady = false;
 
-function ensureTheme() {
-  if (themeReady) return;
-  themeReady = true;
+function ensureThemes() {
+  if (themesReady) return;
+  themesReady = true;
   monaco.editor.defineTheme('code-exam-dark', {
     base: 'vs-dark',
     inherit: true,
@@ -49,6 +50,38 @@ function ensureTheme() {
       'scrollbarSlider.activeBackground': '#3a546b66',
     },
   });
+  monaco.editor.defineTheme('code-exam-light', {
+    base: 'vs',
+    inherit: true,
+    rules: [
+      { token: 'comment', foreground: '6a7b8c', fontStyle: 'italic' },
+      { token: 'keyword', foreground: '0b7a53' },
+      { token: 'string', foreground: '946200' },
+      { token: 'number', foreground: '1f5fa8' },
+      { token: 'type', foreground: '6f42c1' },
+    ],
+    colors: {
+      'editor.background': '#ffffff',
+      'editor.foreground': '#24394d',
+      'editorLineNumber.foreground': '#9aabb9',
+      'editorLineNumber.activeForeground': '#4c637a',
+      'editor.selectionBackground': '#cfe7fb',
+      'editor.inactiveSelectionBackground': '#e6f1fa',
+      'editor.lineHighlightBackground': '#f3f7fb',
+      'editorCursor.foreground': '#0f9f6e',
+      'editorIndentGuide.background1': '#e3eaf1',
+      'editorIndentGuide.activeBackground1': '#c7d4e0',
+      'editorWidget.background': '#ffffff',
+      'editorWidget.border': '#d6e0ea',
+      'editorSuggestWidget.background': '#ffffff',
+      'editorSuggestWidget.border': '#d6e0ea',
+      'editorHoverWidget.background': '#ffffff',
+      'editorHoverWidget.border': '#d6e0ea',
+      'scrollbarSlider.background': '#9aabb933',
+      'scrollbarSlider.hoverBackground': '#7d92a555',
+      'scrollbarSlider.activeBackground': '#647d9466',
+    },
+  });
 }
 
 interface CodeEditorProps {
@@ -73,6 +106,7 @@ export default function CodeEditor({
   onEditorReady,
 }: CodeEditorProps) {
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const { theme } = useTheme();
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -99,8 +133,8 @@ export default function CodeEditor({
       path={path}
       language={language}
       value={value}
-      theme="code-exam-dark"
-      beforeMount={ensureTheme}
+      theme={theme === 'light' ? 'code-exam-light' : 'code-exam-dark'}
+      beforeMount={ensureThemes}
       onMount={(editor) => {
         editorRef.current = editor;
         onEditorReady?.(editor);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api';
+import ThemeToggle from '../components/ThemeToggle';
 import type { JoinResponse, PublicConfig } from '../types';
 import { classNames, examStatusText, formatTime } from '../utils';
 
@@ -90,6 +91,7 @@ export default function StudentEntry({ onJoined }: StudentEntryProps) {
         <nav>
           <a href="/proctor">监考端</a>
           <a href="/">返回首页</a>
+          <ThemeToggle />
         </nav>
       </header>
 

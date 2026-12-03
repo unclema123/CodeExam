@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api';
+import ThemeToggle from '../components/ThemeToggle';
 import type { ProctorLoginResponse, PublicConfig } from '../types';
 import { classNames, examStatusText, formatTime } from '../utils';
 
@@ -56,6 +57,7 @@ export default function ProctorEntry({ onLoggedIn }: ProctorEntryProps) {
         <nav>
           <a href="/student">学生端</a>
           <a href="/">返回首页</a>
+          <ThemeToggle />
         </nav>
       </header>
 

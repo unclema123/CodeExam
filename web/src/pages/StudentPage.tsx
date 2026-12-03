@@ -3,6 +3,7 @@ import type { editor as MonacoEditor } from 'monaco-editor';
 import { api, ApiError } from '../api';
 import CodeEditor from '../components/CodeEditor';
 import ResultPanel from '../components/ResultPanel';
+import ThemeToggle from '../components/ThemeToggle';
 import type { Diagnostic, RunResult, StudentView } from '../types';
 import {
   classNames,
@@ -470,6 +471,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
             <span>剩余</span>
             <strong>{formatClock(remaining)}</strong>
           </div>
+          <ThemeToggle compact />
           <button type="button" className="icon-button" onClick={() => void toggleFullscreen()} title="切换全屏">
             {fullscreen ? '⤡' : '⛶'}
           </button>

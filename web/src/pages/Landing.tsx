@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import ThemeToggle from '../components/ThemeToggle';
 import type { PublicConfig } from '../types';
 import { classNames, examStatusText, formatTime } from '../utils';
 
@@ -75,6 +76,7 @@ export default function Landing() {
           <a className="nav-gh" href="https://github.com/judge0/judge0" target="_blank" rel="noreferrer">
             GitHub ↗
           </a>
+          <ThemeToggle />
         </nav>
       </header>
 

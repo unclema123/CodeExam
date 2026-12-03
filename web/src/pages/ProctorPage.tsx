@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import CodeEditor from '../components/CodeEditor';
 import ResultPanel from '../components/ResultPanel';
+import ThemeToggle from '../components/ThemeToggle';
 import type { ExamPatch, ProctorStudent, ProctorView } from '../types';
 import {
   classNames,
@@ -320,6 +321,7 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
             <span>剩余</span>
             <strong>{formatClock(remaining)}</strong>
           </div>
+          <ThemeToggle compact />
           <button type="button" className="text-button" onClick={() => window.confirm('退出监考台？') && onExit()}>
             退出
           </button>
