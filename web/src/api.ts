@@ -63,10 +63,16 @@ export const api = {
       `/api/student/state?studentId=${encodeURIComponent(studentId)}&token=${encodeURIComponent(token)}`,
     ),
 
-  saveCode: (studentId: string, token: string, language: string, code: string) =>
+  saveCode: (
+    studentId: string,
+    token: string,
+    questionId: string,
+    language: string,
+    code: string,
+  ) =>
     request<{ ok: true; savedAt: number }>(
       '/api/student/save',
-      json({ studentId, token, language, code }),
+      json({ studentId, token, questionId, language, code }),
     ),
 
   heartbeat: (studentId: string, token: string) =>
@@ -78,16 +84,16 @@ export const api = {
   reportEvent: (studentId: string, token: string, type: string, detail = '') =>
     request<{ ok: true }>('/api/student/event', json({ studentId, token, type, detail })),
 
-  run: (studentId: string, token: string, language: string, code: string) =>
+  run: (studentId: string, token: string, questionId: string, language: string, code: string) =>
     request<{ result: RunResult }>(
       '/api/student/run',
-      json({ studentId, token, language, code }),
+      json({ studentId, token, questionId, language, code }),
     ),
 
-  submit: (studentId: string, token: string, language: string, code: string) =>
+  submit: (studentId: string, token: string, questionId: string, language: string, code: string) =>
     request<{ result: RunResult; state: StudentView }>(
       '/api/student/submit',
-      json({ studentId, token, language, code }),
+      json({ studentId, token, questionId, language, code }),
     ),
 
   proctorLogin: (key: string) =>

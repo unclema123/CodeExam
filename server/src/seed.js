@@ -43,21 +43,19 @@ export function createSeed() {
       createdAt: now,
       joinCode: process.env.EXAM_CODE || DEFAULT_EXAM_CODE,
       allowedLanguages: allowed,
-      problem: {
-        title: '最大连续子段和',
-        statement:
-          '给定一个长度为 n 的整数序列，请找出一个非空连续子段，使它的元素之和最大，输出这个最大和。\n\n子段必须连续，且至少包含一个元素。序列中可能有正数、负数和 0。',
-        inputFormat: '第一行一个整数 n（1 ≤ n ≤ 100000）。\n第二行 n 个整数，相邻整数之间用空格分隔。',
-        outputFormat: '输出一个整数，表示最大连续子段和。',
-        constraints: '1 ≤ n ≤ 100000；每个整数的绝对值不超过 10^9。答案可能超过 32 位整数范围，Java 请使用 long。',
-        samples: sampleTests.map((test) => ({
-          input: test.input,
-          output: test.output,
-          explanation: test.name.replace(/^样例\s*\d+\s*·\s*/, ''),
-        })),
-      },
-      sampleTests,
-      hiddenTests,
+      questions: [
+        {
+          id: 'q1',
+          title: '最大连续子段和',
+          statement:
+            '给定一个长度为 n 的整数序列，请找出一个非空连续子段，使它的元素之和最大，输出这个最大和。\n\n子段必须连续，且至少包含一个元素。序列中可能有正数、负数和 0。',
+          inputFormat: '第一行一个整数 n（1 ≤ n ≤ 100000）。\n第二行 n 个整数，相邻整数之间用空格分隔。',
+          outputFormat: '输出一个整数，表示最大连续子段和。',
+          constraints: '1 ≤ n ≤ 100000；每个整数的绝对值不超过 10^9。答案可能超过 32 位整数范围，Java 请使用 long。',
+          sampleTests,
+          hiddenTests,
+        },
+      ],
     },
     students: [],
     events: [],

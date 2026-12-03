@@ -1,5 +1,5 @@
 export type ExamStatus = 'waiting' | 'running' | 'ended';
-export type StudentStatus = 'joined' | 'coding' | 'submitted' | 'forced' | 'absent';
+export type StudentStatus = 'joined' | 'coding' | 'partial' | 'submitted' | 'forced' | 'absent';
 
 export interface LanguageInfo {
   id: string;
@@ -9,26 +9,22 @@ export interface LanguageInfo {
   reason?: string;
 }
 
-export interface SampleCase {
-  input: string;
-  output: string;
-  explanation?: string;
-}
-
-export interface Problem {
-  title: string;
-  statement: string;
-  inputFormat: string;
-  outputFormat: string;
-  constraints: string;
-  samples: SampleCase[];
-}
-
 export interface TestCase {
   name: string;
   input: string;
   output: string;
   hidden?: boolean;
+}
+
+export interface Question {
+  id: string;
+  title: string;
+  statement: string;
+  inputFormat: string;
+  outputFormat: string;
+  constraints: string;
+  sampleTests: TestCase[];
+  hiddenTests?: TestCase[];
 }
 
 export interface ExamPublic {
@@ -41,12 +37,11 @@ export interface ExamPublic {
   createdAt: number;
   joinCode: string;
   allowedLanguages: string[];
-  problem: Problem;
-  sampleTests: TestCase[];
+  questions: Question[];
 }
 
 export interface ExamFull extends ExamPublic {
-  hiddenTests: TestCase[];
+  questions: Question[];
 }
 
 export interface Diagnostic {
@@ -95,11 +90,14 @@ export interface StudentInfo {
   studentNo: string;
   status: StudentStatus;
   language: string;
-  codes: Record<string, string>;
+  codes: Record<string, Record<string, string>>;
+  results: Record<string, RunResult>;
+  submittedQuestionIds: string[];
+  answeredCount: number;
+  questionCount: number;
   submittedAt: number | null;
   score: number | null;
   violations: Violations;
-  result: RunResult | null;
 }
 
 export interface StudentView {
@@ -129,8 +127,10 @@ export interface ExamStats {
   total: number;
   online: number;
   submitted: number;
+  partial: number;
   averageScore: number;
   violationCount: number;
+  totalQuestions: number;
 }
 
 export interface CredentialRequestSummary {
@@ -174,7 +174,5 @@ export interface ExamPatch {
   durationMinutes?: number;
   joinCode?: string;
   allowedLanguages?: string[];
-  problem?: Problem;
-  sampleTests?: TestCase[];
-  hiddenTests?: TestCase[];
+  questions?: Question[];
 }

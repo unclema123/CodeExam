@@ -25,18 +25,61 @@ interface ProctorPageProps {
 
 type DetailTab = 'code' | 'result' | 'events';
 
-interface SettingsState {
+interface QuestionDraft {
+  id: string;
   title: string;
-  durationMinutes: number;
-  joinCode: string;
-  allowedLanguages: string[];
-  problemTitle: string;
   statement: string;
   inputFormat: string;
   outputFormat: string;
   constraints: string;
   sampleTestsText: string;
   hiddenTestsText: string;
+}
+
+interface SettingsState {
+  title: string;
+  durationMinutes: number;
+  joinCode: string;
+  allowedLanguages: string[];
+  questions: QuestionDraft[];
+  activeQuestionIndex: number;
+}
+
+const MAX_QUESTIONS = 100;
+
+function blankQuestion(index: number): QuestionDraft {
+  return {
+    id: `q-${Date.now().toString(36)}-${index + 1}`,
+    title: `第 ${index + 1} 题`,
+    statement: '',
+    inputFormat: '',
+    outputFormat: '',
+    constraints: '',
+    sampleTestsText: '[]',
+    hiddenTestsText: '[]',
+  };
+}
+
+function questionToDraft(question: {
+  id: string;
+  title: string;
+  statement: string;
+  inputFormat: string;
+  outputFormat: string;
+  constraints: string;
+  sampleTests: Array<{ name: string; input: string; output: string }>;
+  hiddenTests?: Array<{ name: string; input: string; output: string }>;
+}): QuestionDraft {
+  return {
+    id: question.id,
+    title: question.title,
+    statement: question.statement,
+    inputFormat: question.inputFormat,
+    outputFormat: question.outputFormat,
+    constraints: question.constraints,
+    sampleTestsText: JSON.stringify(question.sampleTests ?? [], null, 2),
+    hiddenTestsText: JSON.stringify(question.hiddenTests ?? [], null, 2),
+  };
 }
 
 interface CredentialFormState {
@@ -81,6 +124,7 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTab>('code');
+  const [detailQuestionId, setDetailQuestionId] = useState('');
   const [codeLanguage, setCodeLanguage] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<SettingsState | null>(null);
@@ -165,9 +209,14 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
 
   useEffect(() => {
     if (!selected) return;
-    if (!selected.codes[codeLanguage]) {
-      setCodeLanguage(selected.language || Object.keys(selected.codes)[0] || '');
-    }
+    const firstQuestionId = view?.exam.questions[0]?.id ?? '';
+    setDetailQuestionId(firstQuestionId);
+    const languages = Object.keys(selected.codes?.[firstQuestionId] ?? {});
+    setCodeLanguage(
+      selected.language && languages.includes(selected.language)
+        ? selected.language
+        : languages[0] || selected.language || '',
+    );
     setDetailTab('code');
   }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -223,13 +272,8 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
       durationMinutes: exam.durationMinutes,
       joinCode: exam.joinCode,
       allowedLanguages: [...exam.allowedLanguages],
-      problemTitle: exam.problem.title,
-      statement: exam.problem.statement,
-      inputFormat: exam.problem.inputFormat,
-      outputFormat: exam.problem.outputFormat,
-      constraints: exam.problem.constraints,
-      sampleTestsText: JSON.stringify(exam.sampleTests, null, 2),
-      hiddenTestsText: JSON.stringify(exam.hiddenTests, null, 2),
+      questions: exam.questions.map(questionToDraft),
+      activeQuestionIndex: 0,
     });
     setSettingsOpen(true);
   };
@@ -238,41 +282,90 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
     if (!settings || !exam) return;
     setSettingsError('');
     try {
-      const sampleTests = parseTests(settings.sampleTestsText, '样例');
-      const hiddenTests = parseTests(settings.hiddenTestsText, '隐藏用例');
       if (!settings.allowedLanguages.length) throw new Error('至少选择一种语言');
       if (!settings.title.trim()) throw new Error('考试名称不能为空');
-      const samples = sampleTests.map((test) => ({
-        input: test.input,
-        output: test.output,
-        explanation: test.name,
-      }));
+      if (settings.questions.length < 1) throw new Error('至少需要 1 道题目');
+      if (settings.questions.length > MAX_QUESTIONS) {
+        throw new Error(`最多支持 ${MAX_QUESTIONS} 道题目`);
+      }
+      const questions = settings.questions.map((question, index) => {
+        if (!question.title.trim()) throw new Error(`第 ${index + 1} 题标题不能为空`);
+        return {
+          id: question.id,
+          title: question.title.trim(),
+          statement: question.statement,
+          inputFormat: question.inputFormat,
+          outputFormat: question.outputFormat,
+          constraints: question.constraints,
+          sampleTests: parseTests(question.sampleTestsText, `第 ${index + 1} 题样例`),
+          hiddenTests: parseTests(question.hiddenTestsText, `第 ${index + 1} 题隐藏用例`),
+        };
+      });
       const patch: ExamPatch = {
         title: settings.title.trim(),
         durationMinutes: settings.durationMinutes,
         joinCode: settings.joinCode.trim().toUpperCase(),
         allowedLanguages: settings.allowedLanguages,
-        problem: {
-          title: settings.problemTitle.trim() || exam.problem.title,
-          statement: settings.statement,
-          inputFormat: settings.inputFormat,
-          outputFormat: settings.outputFormat,
-          constraints: settings.constraints,
-          samples,
-        },
-        sampleTests,
-        hiddenTests,
+        questions,
       };
       setBusy('settings');
       const response = await api.updateExam(token, patch);
       applyView(response.state);
       setSettingsOpen(false);
-      setToast('试卷设置已保存');
+      setToast(`试卷设置已保存，共 ${questions.length} 道题`);
     } catch (caught) {
       setSettingsError(caught instanceof Error ? caught.message : '保存失败');
     } finally {
       setBusy(null);
     }
+  };
+
+  const updateActiveQuestion = (patch: Partial<QuestionDraft>) => {
+    if (!settings) return;
+    setSettings({
+      ...settings,
+      questions: settings.questions.map((question, index) =>
+        index === settings.activeQuestionIndex ? { ...question, ...patch } : question,
+      ),
+    });
+  };
+
+  const addQuestion = () => {
+    if (!settings) return;
+    if (settings.questions.length >= MAX_QUESTIONS) {
+      setSettingsError(`最多支持 ${MAX_QUESTIONS} 道题目`);
+      return;
+    }
+    const next = [...settings.questions, blankQuestion(settings.questions.length)];
+    setSettings({ ...settings, questions: next, activeQuestionIndex: next.length - 1 });
+    setSettingsError('');
+  };
+
+  const removeQuestion = () => {
+    if (!settings) return;
+    if (settings.questions.length <= 1) {
+      setSettingsError('至少保留 1 道题目');
+      return;
+    }
+    const questions = settings.questions.filter(
+      (_, index) => index !== settings.activeQuestionIndex,
+    );
+    setSettings({
+      ...settings,
+      questions,
+      activeQuestionIndex: Math.min(settings.activeQuestionIndex, questions.length - 1),
+    });
+    setSettingsError('');
+  };
+
+  const moveQuestion = (delta: number) => {
+    if (!settings) return;
+    const from = settings.activeQuestionIndex;
+    const to = from + delta;
+    if (to < 0 || to >= settings.questions.length) return;
+    const questions = [...settings.questions];
+    [questions[from], questions[to]] = [questions[to], questions[from]];
+    setSettings({ ...settings, questions, activeQuestionIndex: to });
   };
 
   const openCredentialModal = () => {
@@ -337,7 +430,14 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
   const openStudent = (student: ProctorStudent) => {
     selectedRef.current = student.id;
     setSelectedId(student.id);
-    setCodeLanguage(student.language || Object.keys(student.codes)[0] || '');
+    const firstQuestionId = view?.exam.questions[0]?.id ?? '';
+    setDetailQuestionId(firstQuestionId);
+    const languages = Object.keys(student.codes?.[firstQuestionId] ?? {});
+    setCodeLanguage(
+      student.language && languages.includes(student.language)
+        ? student.language
+        : languages[0] || student.language || '',
+    );
     setDetailTab('code');
   };
 
@@ -371,6 +471,23 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
 
   const availableLanguages = view.languages.filter((language) => language.available);
   const totalViolations = view.stats.violationCount;
+  const activeQuestionDraft = settings
+    ? settings.questions[settings.activeQuestionIndex] ?? settings.questions[0] ?? null
+    : null;
+  const selectedQuestion = selected
+    ? exam.questions.find((question) => question.id === detailQuestionId) ??
+      exam.questions[0] ??
+      null
+    : null;
+  const selectedResult = selectedQuestion
+    ? selected?.results?.[selectedQuestion.id] ?? null
+    : null;
+  const selectedCode = selectedQuestion
+    ? selected?.codes?.[selectedQuestion.id]?.[codeLanguage] ?? ''
+    : '';
+  const selectedQuestionIndex = selectedQuestion
+    ? exam.questions.findIndex((question) => question.id === selectedQuestion.id)
+    : -1;
   const selectedEvents = selected
     ? view.events.filter((event) => event.studentId === selected.id)
     : [];
@@ -421,7 +538,7 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
             <div className="eyebrow">LIVE PROCTORING</div>
             <h1>全场状态</h1>
             <p>
-              考试码 <code>{exam.joinCode}</code> · {exam.durationMinutes} 分钟 · 开始于{' '}
+              考试码 <code>{exam.joinCode}</code> · {exam.durationMinutes} 分钟 · {exam.questions.length} 道题 · 开始于{' '}
               {exam.startsAt ? formatTime(exam.startsAt) : '尚未开始'}
             </p>
           </div>
@@ -465,7 +582,7 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
           <div className="stat-card">
             <span>已交卷</span>
             <strong>{view.stats.submitted}</strong>
-            <em>含强制交卷</em>
+            <em>含强制 · 部分交卷 {view.stats.partial}</em>
           </div>
           <div className="stat-card">
             <span>平均分</span>
@@ -525,9 +642,14 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
                             </div>
                           </td>
                           <td>
-                            <span className={classNames('student-status', student.status)}>
-                              {studentStatusText[student.status] ?? student.status}
-                            </span>
+                            <div className="student-status-cell">
+                              <span className={classNames('student-status', student.status)}>
+                                {studentStatusText[student.status] ?? student.status}
+                              </span>
+                              <small>
+                                {student.answeredCount}/{student.questionCount}
+                              </small>
+                            </div>
                           </td>
                           <td>{languageLabel(student.language, view.languages)}</td>
                           <td>
@@ -614,6 +736,12 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
                 <strong>{selected.score ?? '—'}</strong>
               </div>
               <div>
+                <span>已提交</span>
+                <strong>
+                  {selected.answeredCount}/{selected.questionCount}
+                </strong>
+              </div>
+              <div>
                 <span>最后在线</span>
                 <strong>{relativeTime(selected.lastSeen)}</strong>
               </div>
@@ -656,8 +784,30 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
 
             {detailTab === 'code' && (
               <div className="drawer-code">
+                <div className="detail-question-tabs">
+                  {exam.questions.map((question, index) => (
+                    <button
+                      type="button"
+                      key={question.id}
+                      className={classNames(
+                        'code-lang',
+                        question.id === selectedQuestion?.id && 'active',
+                      )}
+                      onClick={() => {
+                        setDetailQuestionId(question.id);
+                        const languages = Object.keys(selected.codes?.[question.id] ?? {});
+                        if (!languages.includes(codeLanguage)) {
+                          setCodeLanguage(languages[0] || selected.language || '');
+                        }
+                      }}
+                      title={question.title}
+                    >
+                      {index + 1}
+                    </button>
+                  ))}
+                </div>
                 <div className="code-lang-tabs">
-                  {Object.keys(selected.codes).map((language) => (
+                  {Object.keys(selected.codes?.[selectedQuestion?.id ?? ''] ?? {}).map((language) => (
                     <button
                       type="button"
                       key={language}
@@ -667,30 +817,51 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
                       {languageLabel(language, view.languages)}
                     </button>
                   ))}
+                  {selectedQuestion &&
+                    Object.keys(selected.codes?.[selectedQuestion.id] ?? {}).length === 0 && (
+                      <span className="section-note">该题还没有代码快照</span>
+                    )}
                 </div>
                 <div className="drawer-editor">
                   <CodeEditor
-                    value={selected.codes[codeLanguage] ?? ''}
+                    value={selectedCode}
                     language={view.languages.find((item) => item.id === codeLanguage)?.monaco ?? 'plaintext'}
                     readOnly
-                    diagnostics={
-                      codeLanguage === selected.language ? selected.result?.diagnostics ?? [] : []
-                    }
-                    path={`proctor-${selected.id}`}
+                    diagnostics={selectedResult?.diagnostics ?? []}
+                    path={`proctor-${selected.id}-${selectedQuestion?.id ?? 'q'}`}
                   />
                 </div>
                 <div className="drawer-code-foot">
-                  <span>代码长度：{(selected.codes[codeLanguage] ?? '').length} 字符</span>
-                  <span>自动保存的最新快照</span>
+                  <span>代码长度：{selectedCode.length} 字符</span>
+                  <span>
+                    第 {selectedQuestionIndex + 1}/{exam.questions.length} 题 · 自动保存的最新快照
+                  </span>
                 </div>
               </div>
             )}
 
             {detailTab === 'result' && (
               <div className="drawer-result">
+                <div className="detail-question-tabs">
+                  {exam.questions.map((question, index) => (
+                    <button
+                      type="button"
+                      key={question.id}
+                      className={classNames(
+                        'code-lang',
+                        question.id === selectedQuestion?.id && 'active',
+                      )}
+                      onClick={() => setDetailQuestionId(question.id)}
+                      title={question.title}
+                    >
+                      {index + 1}
+                      {selected.results?.[question.id] ? ' ✓' : ''}
+                    </button>
+                  ))}
+                </div>
                 <ResultPanel
-                  result={selected.result}
-                  emptyText="该学生还没有交卷，因此没有最终判题结果。"
+                  result={selectedResult}
+                  emptyText="该学生还没有提交本题，因此没有最终判题结果。"
                 />
               </div>
             )}
@@ -935,80 +1106,164 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
               </div>
 
               <div className="settings-section">
-                <div className="section-label">题目</div>
-                <label>
-                  题目标题
-                  <input
-                    value={settings.problemTitle}
-                    onChange={(event) => setSettings({ ...settings, problemTitle: event.target.value })}
-                    disabled={exam.status === 'running'}
-                  />
-                </label>
-                <label>
-                  题目描述
-                  <textarea
-                    rows={5}
-                    value={settings.statement}
-                    onChange={(event) => setSettings({ ...settings, statement: event.target.value })}
-                    disabled={exam.status === 'running'}
-                  />
-                </label>
-                <div className="form-row">
-                  <label>
-                    输入格式
-                    <textarea
-                      rows={3}
-                      value={settings.inputFormat}
-                      onChange={(event) => setSettings({ ...settings, inputFormat: event.target.value })}
-                      disabled={exam.status === 'running'}
-                    />
-                  </label>
-                  <label>
-                    输出格式
-                    <textarea
-                      rows={3}
-                      value={settings.outputFormat}
-                      onChange={(event) => setSettings({ ...settings, outputFormat: event.target.value })}
-                      disabled={exam.status === 'running'}
-                    />
-                  </label>
+                <div className="question-editor-head">
+                  <div>
+                    <div className="section-label">题目列表</div>
+                    <p className="section-note">
+                      共 {settings.questions.length} 道题，最多 {MAX_QUESTIONS} 道；学生可自由切换。
+                    </p>
+                  </div>
+                  <div className="question-editor-actions">
+                    <button
+                      type="button"
+                      className="button ghost small"
+                      onClick={() => moveQuestion(-1)}
+                      disabled={exam.status === 'running' || settings.activeQuestionIndex === 0}
+                    >
+                      ↑ 上移
+                    </button>
+                    <button
+                      type="button"
+                      className="button ghost small"
+                      onClick={() => moveQuestion(1)}
+                      disabled={
+                        exam.status === 'running' ||
+                        settings.activeQuestionIndex >= settings.questions.length - 1
+                      }
+                    >
+                      ↓ 下移
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={addQuestion}
+                      disabled={exam.status === 'running' || settings.questions.length >= MAX_QUESTIONS}
+                    >
+                      + 新增题目
+                    </button>
+                    <button
+                      type="button"
+                      className="button danger small"
+                      onClick={removeQuestion}
+                      disabled={exam.status === 'running' || settings.questions.length <= 1}
+                    >
+                      删除本题
+                    </button>
+                  </div>
                 </div>
-                <label>
-                  数据范围
-                  <textarea
-                    rows={2}
-                    value={settings.constraints}
-                    onChange={(event) => setSettings({ ...settings, constraints: event.target.value })}
-                    disabled={exam.status === 'running'}
-                  />
-                </label>
+                <div className="question-tabs">
+                  {settings.questions.map((question, index) => (
+                    <button
+                      type="button"
+                      key={question.id}
+                      className={classNames(
+                        'question-chip',
+                        index === settings.activeQuestionIndex && 'active',
+                      )}
+                      onClick={() =>
+                        setSettings({ ...settings, activeQuestionIndex: index })
+                      }
+                      disabled={exam.status === 'running'}
+                      title={question.title}
+                    >
+                      <span>{index + 1}</span>
+                      <em>{question.title || '未命名'}</em>
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="settings-section">
-                <div className="section-label">测试用例 JSON</div>
-                <div className="test-json-grid">
+              {activeQuestionDraft && (
+                <div className="settings-section">
+                  <div className="section-label">
+                    第 {settings.activeQuestionIndex + 1} 题内容
+                  </div>
                   <label>
-                    样例用例
-                    <textarea
-                      rows={10}
-                      className="mono-input"
-                      value={settings.sampleTestsText}
-                      onChange={(event) => setSettings({ ...settings, sampleTestsText: event.target.value })}
+                    题目标题
+                    <input
+                      value={activeQuestionDraft.title}
+                      onChange={(event) => updateActiveQuestion({ title: event.target.value })}
                       disabled={exam.status === 'running'}
                     />
                   </label>
                   <label>
-                    隐藏用例
+                    题目描述
                     <textarea
-                      rows={10}
-                      className="mono-input"
-                      value={settings.hiddenTestsText}
-                      onChange={(event) => setSettings({ ...settings, hiddenTestsText: event.target.value })}
+                      rows={5}
+                      value={activeQuestionDraft.statement}
+                      onChange={(event) => updateActiveQuestion({ statement: event.target.value })}
+                      disabled={exam.status === 'running'}
+                    />
+                  </label>
+                  <div className="form-row">
+                    <label>
+                      输入格式
+                      <textarea
+                        rows={3}
+                        value={activeQuestionDraft.inputFormat}
+                        onChange={(event) =>
+                          updateActiveQuestion({ inputFormat: event.target.value })
+                        }
+                        disabled={exam.status === 'running'}
+                      />
+                    </label>
+                    <label>
+                      输出格式
+                      <textarea
+                        rows={3}
+                        value={activeQuestionDraft.outputFormat}
+                        onChange={(event) =>
+                          updateActiveQuestion({ outputFormat: event.target.value })
+                        }
+                        disabled={exam.status === 'running'}
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    数据范围
+                    <textarea
+                      rows={2}
+                      value={activeQuestionDraft.constraints}
+                      onChange={(event) =>
+                        updateActiveQuestion({ constraints: event.target.value })
+                      }
                       disabled={exam.status === 'running'}
                     />
                   </label>
                 </div>
-              </div>
+              )}
+
+              {activeQuestionDraft && (
+                <div className="settings-section">
+                  <div className="section-label">第 {settings.activeQuestionIndex + 1} 题测试用例 JSON</div>
+                  <div className="test-json-grid">
+                    <label>
+                      样例用例
+                      <textarea
+                        rows={10}
+                        className="mono-input"
+                        value={activeQuestionDraft.sampleTestsText}
+                        onChange={(event) =>
+                          updateActiveQuestion({ sampleTestsText: event.target.value })
+                        }
+                        disabled={exam.status === 'running'}
+                      />
+                    </label>
+                    <label>
+                      隐藏用例
+                      <textarea
+                        rows={10}
+                        className="mono-input"
+                        value={activeQuestionDraft.hiddenTestsText}
+                        onChange={(event) =>
+                          updateActiveQuestion({ hiddenTestsText: event.target.value })
+                        }
+                        disabled={exam.status === 'running'}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
 
               {settingsError && <div className="inline-error">{settingsError}</div>}
               {exam.status === 'running' && (

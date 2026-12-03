@@ -25,14 +25,22 @@ interface StudentPageProps {
 
 type Busy = 'run' | 'submit' | null;
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+const RUN_PANEL_KEY = 'codeexam-run-panel';
 
 export default function StudentPage({ session, onExit }: StudentPageProps) {
   const [view, setView] = useState<StudentView | null>(null);
+  const [questionId, setQuestionId] = useState('');
   const [languageId, setLanguageId] = useState('');
   const [code, setCode] = useState('');
-  const [runResult, setRunResult] = useState<RunResult | null>(null);
-  const [submitResult, setSubmitResult] = useState<RunResult | null>(null);
+  const [runResults, setRunResults] = useState<Record<string, RunResult>>({});
   const [outputTab, setOutputTab] = useState<'run' | 'submit'>('run');
+  const [showOutput, setShowOutput] = useState(() => {
+    try {
+      return window.localStorage.getItem(RUN_PANEL_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [busy, setBusy] = useState<Busy>(null);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [connected, setConnected] = useState(false);
@@ -43,13 +51,14 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
 
   const initialized = useRef(false);
   const viewRef = useRef<StudentView | null>(null);
+  const questionRef = useRef('');
   const codeRef = useRef('');
   const languageRef = useRef('');
-  const codesRef = useRef<Record<string, string>>({});
+  const codesRef = useRef<Record<string, Record<string, string>>>({});
   const codeTouched = useRef(false);
   const skipNextSave = useRef(true);
   const busyRef = useRef<Busy>(null);
-  const autoSubmitted = useRef(false);
+  const timeNotified = useRef(false);
   const eventThrottle = useRef<Record<string, number>>({});
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
 
@@ -68,63 +77,91 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     [onExit],
   );
 
-  const applyView = useCallback((next: StudentView, force = false) => {
-    setView(next);
-    viewRef.current = next;
-    const available = next.languages.filter((language) => language.available);
-    const final = ['submitted', 'forced', 'absent'].includes(next.student.status);
-
-    if (force || !initialized.current) {
-      initialized.current = true;
-      const preferred = available.some((language) => language.id === next.student.language)
-        ? next.student.language
-        : available[0]?.id ?? '';
-      const initialCode = next.student.codes[preferred] ?? next.starterCode[preferred] ?? '';
-      languageRef.current = preferred;
-      codeRef.current = initialCode;
-      codesRef.current = { ...next.student.codes };
-      codeTouched.current = false;
-      skipNextSave.current = true;
-      setLanguageId(preferred);
-      setCode(initialCode);
-      setRunResult(next.student.result);
-      setSubmitResult(next.student.result);
-      setOutputTab(next.student.result ? 'submit' : 'run');
-      return;
+  const codesFor = useCallback((source: StudentView, targetQuestionId: string) => {
+    const result: Record<string, Record<string, string>> = {};
+    for (const [id, byLanguage] of Object.entries(source.student.codes ?? {})) {
+      result[id] = { ...byLanguage };
     }
-
-    if (final) {
-      const finalLanguage = available.some((language) => language.id === next.student.language)
-        ? next.student.language
-        : languageRef.current;
-      const finalCode = next.student.codes[finalLanguage] ?? codeRef.current;
-      languageRef.current = finalLanguage;
-      codeRef.current = finalCode;
-      codesRef.current = { ...next.student.codes };
-      codeTouched.current = false;
-      skipNextSave.current = true;
-      setLanguageId(finalLanguage);
-      setCode(finalCode);
-      setRunResult(next.student.result);
-      setSubmitResult(next.student.result);
-      setOutputTab('submit');
-      return;
-    }
-
-    const merged = { ...next.student.codes };
-    if (codeTouched.current && languageRef.current) merged[languageRef.current] = codeRef.current;
-    codesRef.current = merged;
-
-    if (!available.some((language) => language.id === languageRef.current)) {
-      const preferred = available[0]?.id ?? '';
-      const nextCode = merged[preferred] ?? next.starterCode[preferred] ?? '';
-      languageRef.current = preferred;
-      codeRef.current = nextCode;
-      setLanguageId(preferred);
-      setCode(nextCode);
-      skipNextSave.current = true;
-    }
+    if (!result[targetQuestionId]) result[targetQuestionId] = {};
+    return result;
   }, []);
+
+  const applyView = useCallback(
+    (next: StudentView, force = false) => {
+      setView(next);
+      viewRef.current = next;
+      const questions = next.exam.questions ?? [];
+      const requested = questionRef.current;
+      const activeQuestion =
+        questions.find((question) => question.id === requested) ?? questions[0] ?? null;
+      const nextQuestionId = activeQuestion?.id ?? '';
+      questionRef.current = nextQuestionId;
+      setQuestionId(nextQuestionId);
+
+      const available = next.languages.filter((language) => language.available);
+      const final =
+        next.exam.status === 'ended' ||
+        ['submitted', 'forced', 'absent'].includes(next.student.status);
+
+      if (force || !initialized.current) {
+        initialized.current = true;
+        const preferred = available.some((language) => language.id === next.student.language)
+          ? next.student.language
+          : available[0]?.id ?? '';
+        const initialCode =
+          next.student.codes?.[nextQuestionId]?.[preferred] ??
+          next.starterCode[preferred] ??
+          '';
+        languageRef.current = preferred;
+        codeRef.current = initialCode;
+        codesRef.current = codesFor(next, nextQuestionId);
+        codeTouched.current = false;
+        skipNextSave.current = true;
+        setLanguageId(preferred);
+        setCode(initialCode);
+        setOutputTab(next.student.results?.[nextQuestionId] ? 'submit' : 'run');
+        return;
+      }
+
+      if (final) {
+        const finalLanguage = available.some((language) => language.id === languageRef.current)
+          ? languageRef.current
+          : available[0]?.id ?? '';
+        const finalCode =
+          next.student.codes?.[nextQuestionId]?.[finalLanguage] ??
+          next.starterCode[finalLanguage] ??
+          codeRef.current;
+        languageRef.current = finalLanguage;
+        codeRef.current = finalCode;
+        codesRef.current = codesFor(next, nextQuestionId);
+        codeTouched.current = false;
+        skipNextSave.current = true;
+        setLanguageId(finalLanguage);
+        setCode(finalCode);
+        if (next.student.results?.[nextQuestionId]) setOutputTab('submit');
+        return;
+      }
+
+      const merged = codesFor(next, nextQuestionId);
+      if (codeTouched.current && questionRef.current && languageRef.current) {
+        merged[questionRef.current] ??= {};
+        merged[questionRef.current][languageRef.current] = codeRef.current;
+      }
+      codesRef.current = merged;
+
+      if (!available.some((language) => language.id === languageRef.current)) {
+        const preferred = available[0]?.id ?? '';
+        const nextCode =
+          merged[nextQuestionId]?.[preferred] ?? next.starterCode[preferred] ?? '';
+        languageRef.current = preferred;
+        codeRef.current = nextCode;
+        skipNextSave.current = true;
+        setLanguageId(preferred);
+        setCode(nextCode);
+      }
+    },
+    [codesFor],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -181,10 +218,27 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   }, [applyView, session.studentId, session.token]);
 
   useEffect(() => {
-    if (!view || !languageId || !initialized.current) return;
-    if (view.student.status === 'submitted' || view.student.status === 'forced' || view.student.status === 'absent') {
-      return;
+    try {
+      window.localStorage.setItem(RUN_PANEL_KEY, showOutput ? '1' : '0');
+    } catch {
+      // storage can be disabled; the toggle still works for this page
     }
+  }, [showOutput]);
+
+  const activeQuestion = view?.exam.questions.find((question) => question.id === questionId) ?? null;
+  const activeIndex = activeQuestion ? view?.exam.questions.indexOf(activeQuestion) ?? 0 : 0;
+  const questionSubmitted = Boolean(
+    activeQuestion && view?.student.submittedQuestionIds?.includes(activeQuestion.id),
+  );
+  const isFinal = Boolean(
+    view &&
+      (['submitted', 'forced', 'absent'].includes(view.student.status) ||
+        view.exam.status === 'ended'),
+  );
+
+  useEffect(() => {
+    if (!view || !questionId || !languageId || !initialized.current) return;
+    if (isFinal || questionSubmitted) return;
     if (skipNextSave.current) {
       skipNextSave.current = false;
       return;
@@ -192,7 +246,13 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     setSaveState('saving');
     const timer = window.setTimeout(() => {
       void api
-        .saveCode(session.studentId, session.token, languageRef.current, codeRef.current)
+        .saveCode(
+          session.studentId,
+          session.token,
+          questionRef.current,
+          languageRef.current,
+          codeRef.current,
+        )
         .then(() => setSaveState('saved'))
         .catch((caught) => {
           setSaveState('error');
@@ -200,14 +260,15 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
         });
     }, 850);
     return () => window.clearTimeout(timer);
-  }, [code, languageId, onExit, session.studentId, session.token, view?.student.status]);
+  }, [code, questionId, languageId, isFinal, questionSubmitted, onExit, session.studentId, session.token, view]);
 
   useEffect(() => {
     const saveNow = () => {
-      if (!initialized.current) return;
+      if (!initialized.current || isFinal || questionSubmitted) return;
       const payload = JSON.stringify({
         studentId: session.studentId,
         token: session.token,
+        questionId: questionRef.current,
         language: languageRef.current,
         code: codeRef.current,
       });
@@ -224,7 +285,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     };
     window.addEventListener('pagehide', saveNow);
     return () => window.removeEventListener('pagehide', saveNow);
-  }, [session.studentId, session.token]);
+  }, [isFinal, questionSubmitted, session.studentId, session.token]);
 
   useEffect(() => {
     if (!toast) return;
@@ -283,15 +344,72 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   }, [report, showNotice, view?.exam.status]);
 
   const remaining = useRemaining(view?.exam.endsAt ?? null, view?.serverTime);
-  const isFinal = Boolean(
+  const canWork = Boolean(
     view &&
-      (['submitted', 'forced', 'absent'].includes(view.student.status) || view.exam.status === 'ended'),
+      activeQuestion &&
+      view.exam.status === 'running' &&
+      !isFinal &&
+      !questionSubmitted &&
+      remaining !== 0,
   );
-  const canWork = Boolean(view && view.exam.status === 'running' && !isFinal && remaining !== 0);
   const availableLanguages = view?.languages.filter((language) => language.available) ?? [];
   const monacoLanguage =
     view?.languages.find((language) => language.id === languageId)?.monaco ?? 'plaintext';
-  const activeResult = outputTab === 'submit' ? submitResult : runResult;
+  const activeResult =
+    outputTab === 'submit'
+      ? view?.student.results?.[questionId] ?? null
+      : runResults[questionId] ?? null;
+
+  useEffect(() => {
+    if (!view || view.exam.status !== 'running' || remaining === null || remaining > 0) return;
+    if (timeNotified.current) return;
+    timeNotified.current = true;
+    showNotice('考试时间到，未提交的题目不能再作答');
+  }, [remaining, showNotice, view]);
+
+  const handleQuestionChange = (nextQuestionId: string) => {
+    const current = viewRef.current;
+    if (!current || busyRef.current || nextQuestionId === questionRef.current) return;
+    const nextQuestion = current.exam.questions.find((question) => question.id === nextQuestionId);
+    if (!nextQuestion) return;
+
+    const previousQuestionId = questionRef.current;
+    const previousLanguage = languageRef.current;
+    const previousCode = codeRef.current;
+    if (previousQuestionId && previousLanguage) {
+      codesRef.current[previousQuestionId] ??= {};
+      codesRef.current[previousQuestionId][previousLanguage] = previousCode;
+      if (!isFinal && !current.student.submittedQuestionIds?.includes(previousQuestionId)) {
+        void api
+          .saveCode(
+            session.studentId,
+            session.token,
+            previousQuestionId,
+            previousLanguage,
+            previousCode,
+          )
+          .catch(() => {});
+      }
+    }
+
+    const nextLanguage = availableLanguages.some((language) => language.id === languageRef.current)
+      ? languageRef.current
+      : availableLanguages[0]?.id ?? '';
+    const nextCode =
+      codesRef.current[nextQuestionId]?.[nextLanguage] ??
+      current.student.codes?.[nextQuestionId]?.[nextLanguage] ??
+      current.starterCode[nextLanguage] ??
+      '';
+    questionRef.current = nextQuestionId;
+    languageRef.current = nextLanguage;
+    codeRef.current = nextCode;
+    codeTouched.current = false;
+    skipNextSave.current = true;
+    setQuestionId(nextQuestionId);
+    setLanguageId(nextLanguage);
+    setCode(nextCode);
+    setOutputTab(current.student.results?.[nextQuestionId] ? 'submit' : 'run');
+  };
 
   const handleRun = useCallback(async () => {
     if (!viewRef.current || busyRef.current || !canWork) return;
@@ -302,11 +420,13 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
       const response = await api.run(
         session.studentId,
         session.token,
+        questionRef.current,
         languageRef.current,
         codeRef.current,
       );
-      setRunResult(response.result);
+      setRunResults((previous) => ({ ...previous, [questionRef.current]: response.result }));
       setOutputTab('run');
+      setShowOutput(true);
     } catch (caught) {
       handleError(caught);
     } finally {
@@ -315,84 +435,88 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     }
   }, [canWork, handleError, session.studentId, session.token]);
 
-  const handleSubmit = useCallback(
-    async (auto = false) => {
-      const current = viewRef.current;
-      if (!current || busyRef.current) return;
-      if (['submitted', 'forced', 'absent'].includes(current.student.status)) return;
-      if (!auto) {
-        const confirmed = window.confirm(
-          '交卷后将锁定代码，不能再修改或重新提交。确定现在交卷吗？',
-        );
-        if (!confirmed) return;
-      }
-      busyRef.current = 'submit';
-      setBusy('submit');
-      setError('');
-      try {
-        const response = await api.submit(
-          session.studentId,
-          session.token,
-          languageRef.current,
-          codeRef.current,
-        );
-        setSubmitResult(response.result);
-        setRunResult(response.result);
-        setOutputTab('submit');
-        applyView(response.state);
-        showNotice(auto ? '考试时间到，已自动交卷' : '交卷成功，代码已锁定');
-      } catch (caught) {
-        handleError(caught);
-      } finally {
-        busyRef.current = null;
-        setBusy(null);
-      }
-    },
-    [applyView, handleError, session.studentId, session.token, showNotice],
-  );
-
-  const submitRef = useRef(handleSubmit);
-  submitRef.current = handleSubmit;
-
-  useEffect(() => {
-    if (!view || view.exam.status !== 'running' || remaining === null || remaining > 0) return;
-    if (autoSubmitted.current || ['submitted', 'forced', 'absent'].includes(view.student.status)) return;
-    autoSubmitted.current = true;
-    void submitRef.current(true);
-  }, [remaining, view]);
+  const handleSubmit = useCallback(async () => {
+    const current = viewRef.current;
+    if (!current || busyRef.current || !canWork) return;
+    const currentQuestionId = questionRef.current;
+    const currentQuestion = current.exam.questions.find((question) => question.id === currentQuestionId);
+    const confirmed = window.confirm(
+      `提交「${currentQuestion?.title ?? '本题'}」后将锁定本题代码，不能再修改或重新提交。确定提交本题吗？`,
+    );
+    if (!confirmed) return;
+    busyRef.current = 'submit';
+    setBusy('submit');
+    setError('');
+    try {
+      const response = await api.submit(
+        session.studentId,
+        session.token,
+        currentQuestionId,
+        languageRef.current,
+        codeRef.current,
+      );
+      applyView(response.state);
+      setRunResults((previous) => ({ ...previous, [currentQuestionId]: response.result }));
+      setOutputTab('submit');
+      setShowOutput(true);
+      const answered = response.state.student.answeredCount;
+      const total = response.state.student.questionCount;
+      showNotice(
+        answered >= total
+          ? '全部题目已提交，代码已锁定'
+          : `第 ${current.exam.questions.findIndex((question) => question.id === currentQuestionId) + 1} 题已提交，可继续作答其他题目`,
+      );
+    } catch (caught) {
+      handleError(caught);
+    } finally {
+      busyRef.current = null;
+      setBusy(null);
+    }
+  }, [applyView, handleError, canWork, session.studentId, session.token, showNotice]);
 
   const handleLanguageChange = (nextLanguage: string) => {
-    if (!view || nextLanguage === languageRef.current || isFinal) return;
+    if (!view || nextLanguage === languageRef.current || isFinal || questionSubmitted) return;
     const previousLanguage = languageRef.current;
     const previousCode = codeRef.current;
-    codesRef.current[previousLanguage] = previousCode;
-    const nextCode = codesRef.current[nextLanguage] ?? view.starterCode[nextLanguage] ?? '';
+    codesRef.current[questionRef.current] ??= {};
+    codesRef.current[questionRef.current][previousLanguage] = previousCode;
+    const nextCode =
+      codesRef.current[questionRef.current]?.[nextLanguage] ??
+      view.starterCode[nextLanguage] ??
+      '';
     languageRef.current = nextLanguage;
     codeRef.current = nextCode;
     codeTouched.current = true;
     skipNextSave.current = false;
     setLanguageId(nextLanguage);
     setCode(nextCode);
-    setRunResult(null);
-    setSubmitResult(null);
-    setOutputTab('run');
     void api
-      .saveCode(session.studentId, session.token, previousLanguage, previousCode)
+      .saveCode(
+        session.studentId,
+        session.token,
+        questionRef.current,
+        previousLanguage,
+        previousCode,
+      )
       .catch(() => {});
   };
 
   const handleReset = () => {
-    if (!view || isFinal) return;
+    if (!view || isFinal || questionSubmitted) return;
     const confirmed = window.confirm('恢复当前语言模板？你写的代码会被覆盖。');
     if (!confirmed) return;
     const starter = view.starterCode[languageRef.current] ?? '';
     codeRef.current = starter;
-    codesRef.current[languageRef.current] = starter;
+    codesRef.current[questionRef.current] ??= {};
+    codesRef.current[questionRef.current][languageRef.current] = starter;
     codeTouched.current = true;
     skipNextSave.current = false;
     setCode(starter);
-    setRunResult(null);
-    setSubmitResult(null);
+    setRunResults((previous) => {
+      const next = { ...previous };
+      delete next[questionRef.current];
+      return next;
+    });
     setOutputTab('run');
   };
 
@@ -414,7 +538,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   };
 
   const exit = () => {
-    if (!isFinal && !window.confirm('退出后本场考试仍可重新进入，但未交卷不会自动提交。确定退出？')) {
+    if (!isFinal && !window.confirm('退出后本场考试仍可重新进入，但未提交的题目不会自动提交。确定退出？')) {
       return;
     }
     onExit();
@@ -443,8 +567,23 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     );
   }
 
+  if (!activeQuestion) {
+    return (
+      <div className="full-screen-state">
+        <div className="state-mark">!</div>
+        <strong>本场考试还没有题目</strong>
+        <span>请联系监考老师添加题目后再进入。</span>
+        <button type="button" className="button primary" onClick={onExit}>
+          返回首页
+        </button>
+      </div>
+    );
+  }
+
   const timerTone = remaining !== null && remaining <= 5 * 60_000 ? 'urgent' : '';
-  const submitted = view.student.status === 'submitted' || view.student.status === 'forced';
+  const answered = view.student.answeredCount ?? 0;
+  const totalQuestions = view.student.questionCount ?? view.exam.questions.length;
+  const allSubmitted = view.student.status === 'submitted' || view.student.status === 'forced';
 
   return (
     <div className="exam-shell">
@@ -484,23 +623,29 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
       {view.exam.status === 'waiting' && (
         <div className="banner info">
           <strong>等待监考开始。</strong>
-          你可以先阅读题目、编写代码和切换语言；开考后才能运行样例与交卷。
+          你可以先阅读题目、切换题目、编写代码和切换语言；开考后才能运行样例与提交。
         </div>
       )}
       {view.exam.status === 'ended' && (
         <div className="banner warn">
           <strong>本场考试已结束。</strong>
-          代码已锁定，不能再运行或提交。
+          代码已锁定，不能再运行或提交；未提交的题目按 0 分计。
         </div>
       )}
-      {submitted && (
+      {allSubmitted && (
         <div className="banner good">
-          <strong>
-            {view.student.status === 'forced' ? '监考已强制交卷。' : '交卷成功。'}
-          </strong>
-          得分 <b>{view.student.score ?? 0}</b> 分
-          {view.student.submittedAt ? ` · ${new Date(view.student.submittedAt).toLocaleTimeString('zh-CN', { hour12: false })}` : ''}
+          <strong>{view.student.status === 'forced' ? '监考已强制交卷。' : '全部题目已提交。'}</strong>
+          总分 <b>{view.student.score ?? 0}</b> 分 · 已提交 {answered}/{totalQuestions} 题
+          {view.student.submittedAt
+            ? ` · ${new Date(view.student.submittedAt).toLocaleTimeString('zh-CN', { hour12: false })}`
+            : ''}
           。代码已锁定。
+        </div>
+      )}
+      {view.student.status === 'partial' && view.exam.status === 'running' && (
+        <div className="banner info">
+          <strong>已提交 {answered}/{totalQuestions} 题。</strong>
+          当前总分 <b>{view.student.score ?? 0}</b>；可以切换到其他题目继续作答。
         </div>
       )}
       {error && (
@@ -513,56 +658,93 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
         </div>
       )}
 
+      <nav className="question-nav" aria-label="题目列表">
+        <div className="question-nav-head">
+          <span>题目</span>
+          <span>
+            {answered}/{totalQuestions} 已提交
+          </span>
+        </div>
+        <div className="question-nav-list">
+          {view.exam.questions.map((question, index) => {
+            const done = view.student.submittedQuestionIds?.includes(question.id);
+            return (
+              <button
+                type="button"
+                key={question.id}
+                className={classNames(
+                  'question-chip',
+                  question.id === activeQuestion.id && 'active',
+                  done && 'done',
+                )}
+                onClick={() => handleQuestionChange(question.id)}
+                disabled={busy !== null}
+                title={question.title}
+              >
+                <span>{index + 1}</span>
+                {done && <small>✓</small>}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
       <main className="exam-grid">
         <section className="problem-panel">
           <div className="panel-heading">
             <div>
-              <span className="panel-kicker">PROBLEM</span>
-              <h1>{view.exam.problem.title}</h1>
+              <span className="panel-kicker">
+                PROBLEM {activeIndex + 1} / {view.exam.questions.length}
+              </span>
+              <h1>{activeQuestion.title}</h1>
             </div>
-            <span className="problem-score">100 分</span>
+            <span className="problem-score">本题 100 分</span>
           </div>
           <div className="problem-body">
-            <p className="problem-statement">{view.exam.problem.statement}</p>
+            <p className="problem-statement">{activeQuestion.statement}</p>
 
             <div className="spec-grid">
               <div className="spec">
                 <span>输入格式</span>
-                <p>{view.exam.problem.inputFormat}</p>
+                <p>{activeQuestion.inputFormat}</p>
               </div>
               <div className="spec">
                 <span>输出格式</span>
-                <p>{view.exam.problem.outputFormat}</p>
+                <p>{activeQuestion.outputFormat}</p>
               </div>
             </div>
 
-            {view.exam.problem.constraints && (
+            {activeQuestion.constraints && (
               <div className="constraints">
                 <span>数据范围</span>
-                <p>{view.exam.problem.constraints}</p>
+                <p>{activeQuestion.constraints}</p>
               </div>
             )}
 
             <div className="samples">
               <div className="section-label">样例</div>
-              {view.exam.problem.samples.map((sample, index) => (
-                <div className="sample-card" key={`${sample.input}-${index}`}>
-                  <div className="sample-head">
-                    <strong>样例 {index + 1}</strong>
-                    {sample.explanation && <span>{sample.explanation}</span>}
-                  </div>
-                  <div className="sample-grid">
-                    <div>
-                      <div className="detail-label">输入</div>
-                      <pre>{sample.input}</pre>
+              {activeQuestion.sampleTests.length === 0 ? (
+                <div className="empty-block small">本题没有公开样例。</div>
+              ) : (
+                activeQuestion.sampleTests.map((sample, index) => (
+                  <div className="sample-card" key={`${sample.input}-${index}`}>
+                    <div className="sample-head">
+                      <strong>样例 {index + 1}</strong>
+                      {sample.name && <span>{sample.name}</span>}
                     </div>
-                    <div>
-                      <div className="detail-label">输出</div>
-                      <pre>{sample.output}</pre>
+                    <div className="sample-grid">
+                      <div>
+                        <div className="detail-label">输入</div>
+                        <pre>{sample.input}</pre>
+                      </div>
+                      <div>
+                        <div className="detail-label">输出</div>
+                        <pre>{sample.output}</pre>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
 
             <div className="problem-foot">
@@ -572,7 +754,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
           </div>
         </section>
 
-        <section className="workspace">
+        <section className={classNames('workspace', !showOutput && 'output-hidden')}>
           <div className="workspace-toolbar">
             <div className="toolbar-left">
               <label className="language-select">
@@ -580,7 +762,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
                 <select
                   value={languageId}
                   onChange={(event) => handleLanguageChange(event.target.value)}
-                  disabled={isFinal}
+                  disabled={isFinal || questionSubmitted}
                 >
                   {availableLanguages.map((language) => (
                     <option value={language.id} key={language.id}>
@@ -589,8 +771,20 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
                   ))}
                 </select>
               </label>
-              <button type="button" className="button ghost small" onClick={handleReset} disabled={isFinal}>
+              <button
+                type="button"
+                className="button ghost small"
+                onClick={handleReset}
+                disabled={isFinal || questionSubmitted}
+              >
                 恢复模板
+              </button>
+              <button
+                type="button"
+                className="button ghost small"
+                onClick={() => setShowOutput((value) => !value)}
+              >
+                {showOutput ? '隐藏运行区' : '显示运行区'}
               </button>
             </div>
             <div className="toolbar-right">
@@ -614,10 +808,10 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
               <button
                 type="button"
                 className="button primary small"
-                onClick={() => void handleSubmit(false)}
+                onClick={() => void handleSubmit()}
                 disabled={!canWork || busy !== null}
               >
-                {busy === 'submit' ? <span className="button-spinner" /> : '⇧'} 交卷
+                {busy === 'submit' ? <span className="button-spinner" /> : '⇧'} 提交本题
               </button>
             </div>
           </div>
@@ -626,67 +820,88 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
             <CodeEditor
               value={code}
               language={monacoLanguage}
-              readOnly={isFinal}
+              readOnly={isFinal || questionSubmitted}
               diagnostics={activeResult?.diagnostics ?? []}
-              path={`student-${view.student.id}`}
+              path={`student-${view.student.id}-${activeQuestion.id}`}
               onEditorReady={(editor) => {
                 editorRef.current = editor;
               }}
               onChange={(next) => {
                 codeRef.current = next;
-                codesRef.current[languageRef.current] = next;
+                codesRef.current[questionRef.current] ??= {};
+                codesRef.current[questionRef.current][languageRef.current] = next;
                 codeTouched.current = true;
                 setCode(next);
               }}
             />
-            {!canWork && (
+            {(isFinal || questionSubmitted) && (
               <div className="editor-lock">
-                <span>{view.exam.status === 'waiting' ? '开考后可运行与交卷' : '代码已锁定'}</span>
+                <span>
+                  {questionSubmitted
+                    ? '本题已提交，代码已锁定'
+                    : view.exam.status === 'waiting'
+                      ? '开考后可运行与提交'
+                      : '代码已锁定'}
+                </span>
               </div>
             )}
           </div>
 
-          <div className="output-panel">
-            <div className="output-tabs">
-              <button
-                type="button"
-                className={classNames('output-tab', outputTab === 'run' && 'active')}
-                onClick={() => setOutputTab('run')}
-              >
-                运行结果
-                {runResult && <span className={classNames('tab-dot', runResult.passed ? 'good' : 'bad')} />}
-              </button>
-              <button
-                type="button"
-                className={classNames('output-tab', outputTab === 'submit' && 'active')}
-                onClick={() => setOutputTab('submit')}
-              >
-                提交结果
-                {submitResult && (
-                  <span className={classNames('tab-score', submitResult.passed ? 'good' : 'warn')}>
-                    {submitResult.score}
-                  </span>
-                )}
-              </button>
-              <div className="output-spacer" />
-              <span className="output-hint">
-                {view.student.violations.tab_hidden || view.student.violations.paste
-                  ? `监考记录：切屏 ${view.student.violations.tab_hidden ?? 0} · 粘贴 ${view.student.violations.paste ?? 0}`
-                  : '操作会被记录到监考端'}
-              </span>
+          {showOutput && (
+            <div className="output-panel">
+              <div className="output-tabs">
+                <button
+                  type="button"
+                  className={classNames('output-tab', outputTab === 'run' && 'active')}
+                  onClick={() => setOutputTab('run')}
+                >
+                  运行结果
+                  {runResults[questionId] && (
+                    <span
+                      className={classNames(
+                        'tab-dot',
+                        runResults[questionId].passed ? 'good' : 'bad',
+                      )}
+                    />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className={classNames('output-tab', outputTab === 'submit' && 'active')}
+                  onClick={() => setOutputTab('submit')}
+                >
+                  提交结果
+                  {view.student.results?.[questionId] && (
+                    <span
+                      className={classNames(
+                        'tab-score',
+                        view.student.results[questionId].passed ? 'good' : 'warn',
+                      )}
+                    >
+                      {view.student.results[questionId].score}
+                    </span>
+                  )}
+                </button>
+                <div className="output-spacer" />
+                <span className="output-hint">
+                  {view.student.violations.tab_hidden || view.student.violations.paste
+                    ? `监考记录：切屏 ${view.student.violations.tab_hidden ?? 0} · 粘贴 ${view.student.violations.paste ?? 0}`
+                    : '操作会被记录到监考端'}
+                </span>
+              </div>
+              <div className="output-body">
+                <ResultPanel
+                  result={activeResult}
+                  onDiagnosticClick={goToDiagnostic}
+                  emptyText={
+                    outputTab === 'submit'
+                      ? '提交本题后显示最终判题结果；隐藏用例只显示通过情况。'
+                      : '点击“运行样例”检查本题代码；这里会显示编译、运行和逐用例结果。'
+                  }
+                />
+              </div>
             </div>
-            <div className="output-body">
-              <ResultPanel
-                result={activeResult}
-                onDiagnosticClick={goToDiagnostic}
-                emptyText={
-                  outputTab === 'submit'
-                    ? '交卷后显示最终判题结果；隐藏用例只显示通过情况。'
-                    : '点击“运行样例”检查代码；这里会显示编译、运行和逐用例结果。'
-                }
-              />
-            </div>
-          </div>
+          )}
         </section>
       </main>
 
@@ -695,6 +910,9 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
           考生：<b>{view.student.name}</b>（{view.student.studentNo}）
         </span>
         <span>状态：{studentStatusText[view.student.status] ?? view.student.status}</span>
+        <span>
+          题目：{activeIndex + 1}/{view.exam.questions.length} · 已提交 {answered}/{totalQuestions}
+        </span>
         <span>
           语言：{availableLanguages.find((language) => language.id === languageId)?.label ?? languageId}
         </span>

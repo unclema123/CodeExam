@@ -9,6 +9,7 @@ import { createSeed, proctorKey } from './seed.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DB_PATH = path.resolve(here, '..', 'data', 'db.json');
 const MAX_STUDENTS = 120;
+const MAX_QUESTIONS = 100;
 const MAX_CODE_LENGTH = 120_000;
 const MAX_EVENTS = 500;
 const MAX_SUBMISSIONS = 300;
@@ -53,6 +54,44 @@ function normalizeTestList(value, prefix) {
   }));
 }
 
+function normalizeQuestions(value) {
+  if (!Array.isArray(value) || !value.length) throw new Error('至少需要 1 道题目');
+  if (value.length > MAX_QUESTIONS) throw new Error(`最多支持 ${MAX_QUESTIONS} 道题目`);
+  const used = new Set();
+  return value.map((item, index) => {
+    const rawId = safeText(item?.id, 80).replace(/[^a-zA-Z0-9_-]/g, '');
+    let id = rawId || `q${index + 1}`;
+    if (used.has(id)) id = `${id}-${index + 1}`;
+    while (used.has(id)) id = `${id}-${used.size + 1}`;
+    used.add(id);
+
+    const rawSamples = Array.isArray(item?.sampleTests)
+      ? item.sampleTests
+      : Array.isArray(item?.samples)
+        ? item.samples
+        : [];
+    const sampleTests = normalizeTestList(rawSamples, `第 ${index + 1} 题样例`).map((test) => ({
+      ...test,
+      hidden: false,
+    }));
+    const hiddenTests = normalizeTestList(
+      Array.isArray(item?.hiddenTests) ? item.hiddenTests : [],
+      `第 ${index + 1} 题隐藏用例`,
+    ).map((test) => ({ ...test, hidden: true }));
+
+    return {
+      id,
+      title: safeText(item?.title, 120) || `第 ${index + 1} 题`,
+      statement: String(item?.statement ?? '').slice(0, 50_000),
+      inputFormat: String(item?.inputFormat ?? '').slice(0, 10_000),
+      outputFormat: String(item?.outputFormat ?? '').slice(0, 10_000),
+      constraints: String(item?.constraints ?? '').slice(0, 10_000),
+      sampleTests,
+      hiddenTests,
+    };
+  });
+}
+
 function normalizeLoaded(data) {
   if (!data || typeof data !== 'object' || !data.exam) return createSeed();
   data.students = Array.isArray(data.students) ? data.students : [];
@@ -65,10 +104,39 @@ function normalizeLoaded(data) {
   data.exam.allowedLanguages = Array.isArray(data.exam.allowedLanguages)
     ? data.exam.allowedLanguages
     : availableLanguageIds();
-  data.exam.sampleTests = Array.isArray(data.exam.sampleTests) ? data.exam.sampleTests : [];
-  data.exam.hiddenTests = Array.isArray(data.exam.hiddenTests) ? data.exam.hiddenTests : [];
+
+  const legacyQuestions =
+    Array.isArray(data.exam.questions) && data.exam.questions.length
+      ? data.exam.questions
+      : data.exam.problem
+        ? [
+            {
+              id: 'q1',
+              ...data.exam.problem,
+              sampleTests: data.exam.sampleTests,
+              hiddenTests: data.exam.hiddenTests,
+            },
+          ]
+        : null;
+  data.exam.questions = normalizeQuestions(legacyQuestions);
+  delete data.exam.problem;
+  delete data.exam.sampleTests;
+  delete data.exam.hiddenTests;
+
+  const firstQuestionId = data.exam.questions[0].id;
   for (const student of data.students) {
-    student.codes = student.codes && typeof student.codes === 'object' ? student.codes : {};
+    const rawCodes = student.codes && typeof student.codes === 'object' ? student.codes : {};
+    const flatCodes = Object.values(rawCodes).every((value) => typeof value === 'string');
+    student.codes = flatCodes ? { [firstQuestionId]: { ...rawCodes } } : rawCodes;
+    for (const [questionId, byLanguage] of Object.entries(student.codes)) {
+      student.codes[questionId] =
+        byLanguage && typeof byLanguage === 'object' ? { ...byLanguage } : {};
+    }
+    student.results = student.results && typeof student.results === 'object' ? student.results : {};
+    if (student.result && !student.results[firstQuestionId]) {
+      student.results[firstQuestionId] = student.result;
+    }
+    delete student.result;
     student.violations = student.violations && typeof student.violations === 'object' ? student.violations : {};
     student.lastSeen = Number(student.lastSeen) || now();
   }
@@ -143,8 +211,14 @@ export class Store {
 
   publicExam() {
     const exam = clone(this.data.exam);
+    exam.questions = exam.questions.map((question) => {
+      const copy = { ...question };
+      delete copy.hiddenTests;
+      return copy;
+    });
+    delete exam.problem;
+    delete exam.sampleTests;
     delete exam.hiddenTests;
-    delete exam.proctorKey;
     return exam;
   }
 
@@ -271,6 +345,28 @@ export class Store {
     return this.data.students.find((item) => item.id === studentId) ?? null;
   }
 
+  findQuestion(questionId) {
+    return this.data.exam.questions.find((item) => item.id === questionId) ?? null;
+  }
+
+  questionCount() {
+    return this.data.exam.questions.length;
+  }
+
+  answeredCount(student) {
+    return Object.keys(student.results ?? {}).length;
+  }
+
+  scoreStudent(student) {
+    const count = this.questionCount();
+    if (!count) return null;
+    const results = Object.values(student.results ?? {});
+    if (!results.length) return null;
+    return Math.round(
+      results.reduce((sum, result) => sum + (Number(result?.score) || 0), 0) / count,
+    );
+  }
+
   joinStudent({ name, studentNo, code }) {
     const exam = this.data.exam;
     if (String(code ?? '').trim().toUpperCase() !== String(exam.joinCode).toUpperCase()) {
@@ -295,9 +391,6 @@ export class Store {
     const allowed = this.data.exam.allowedLanguages.filter((id) => availableLanguageIds().includes(id));
     const language = allowed[0] ?? 'python';
     const codes = {};
-    for (const id of allowed) {
-      codes[id] = this.data.starterCodes[id] ?? '';
-    }
     const student = {
       id: crypto.randomUUID(),
       token: randomToken(),
@@ -307,10 +400,10 @@ export class Store {
       lastSeen: now(),
       language,
       codes,
+      results: {},
       status: 'joined',
       submittedAt: null,
       score: null,
-      result: null,
       violations: {},
     };
     this.data.students.push(student);
@@ -324,7 +417,7 @@ export class Store {
     this.saveSoon();
   }
 
-  saveCode(student, { language, code }) {
+  saveCode(student, { questionId, language, code }) {
     if (
       this.data.exam.status === 'ended' &&
       now() > (this.data.exam.endsAt ?? 0) + SUBMIT_GRACE_MS
@@ -332,10 +425,14 @@ export class Store {
       throw new Error('考试已结束');
     }
     if (student.status === 'submitted' || student.status === 'forced') throw new Error('已交卷，不能继续修改');
+    const question = this.findQuestion(questionId);
+    if (!question) throw new Error('题目不存在');
+    if (student.results?.[question.id]) throw new Error('本题已提交，不能继续修改');
     if (!this.data.exam.allowedLanguages.includes(language)) throw new Error('本场考试不允许该语言');
     if (!availableLanguageIds().includes(language)) throw new Error('该语言在本机不可用');
     if (String(code ?? '').length > MAX_CODE_LENGTH) throw new Error('代码过长');
-    student.codes[language] = String(code ?? '');
+    if (!student.codes[question.id]) student.codes[question.id] = {};
+    student.codes[question.id][language] = String(code ?? '');
     student.language = language;
     student.lastSeen = now();
     if (student.status === 'joined') student.status = 'coding';
@@ -367,16 +464,23 @@ export class Store {
     }
   }
 
-  recordSubmission(student, { language, code, result }) {
-    student.result = result;
-    student.score = result.score;
-    student.status = 'submitted';
-    student.submittedAt = now();
+  recordSubmission(student, { questionId, language, code, result }) {
+    const question = this.findQuestion(questionId);
+    if (!question) throw new Error('题目不存在');
+    if (!student.results) student.results = {};
+    if (student.results[question.id]) throw new Error('本题已提交，不能重复提交');
+    student.results[question.id] = result;
+    student.score = this.scoreStudent(student);
+    const answered = this.answeredCount(student);
+    student.status = answered >= this.questionCount() ? 'submitted' : 'partial';
+    student.submittedAt = student.status === 'submitted' ? now() : null;
     student.lastSeen = now();
     this.data.submissions.push({
       id: crypto.randomUUID(),
       studentId: student.id,
-      at: student.submittedAt,
+      at: now(),
+      questionId: question.id,
+      questionTitle: question.title,
       language,
       code,
       score: result.score,
@@ -386,7 +490,11 @@ export class Store {
     if (this.data.submissions.length > MAX_SUBMISSIONS) {
       this.data.submissions = this.data.submissions.slice(-MAX_SUBMISSIONS);
     }
-    this.addEvent(student, 'submit', `交卷，得分 ${result.score}`);
+    this.addEvent(
+      student,
+      'submit',
+      `第 ${this.data.exam.questions.indexOf(question) + 1} 题交卷，得分 ${result.score}`,
+    );
     this.saveSoon();
   }
 
@@ -394,7 +502,7 @@ export class Store {
     if (student.status === 'submitted' || student.status === 'forced') return;
     student.status = 'forced';
     student.submittedAt = now();
-    student.score = student.score ?? 0;
+    student.score = this.scoreStudent(student);
     this.addEvent(student, 'force_submit', '监考端强制交卷');
     this.saveSoon();
   }
@@ -468,31 +576,31 @@ export class Store {
         if (!this.data.starterCodes[id]) this.data.starterCodes[id] = '';
       }
     }
-    if (patch.problem !== undefined) {
+    if (patch.questions !== undefined) {
+      exam.questions = normalizeQuestions(patch.questions);
+      for (const student of this.data.students) {
+        student.score = this.scoreStudent(student);
+      }
+    } else if (
+      patch.problem !== undefined ||
+      patch.sampleTests !== undefined ||
+      patch.hiddenTests !== undefined
+    ) {
+      // Backward-compatible patch for older clients: edit the first question.
+      const current = exam.questions[0];
       const problem = patch.problem ?? {};
-      exam.problem = {
-        title: safeText(problem.title, 80) || exam.problem.title,
-        statement: String(problem.statement ?? '').slice(0, 40_000),
-        inputFormat: String(problem.inputFormat ?? '').slice(0, 10_000),
-        outputFormat: String(problem.outputFormat ?? '').slice(0, 10_000),
-        constraints: String(problem.constraints ?? '').slice(0, 10_000),
-        samples: Array.isArray(problem.samples)
-          ? problem.samples.slice(0, 10).map((item) => ({
-              input: String(item?.input ?? '').slice(0, 20_000),
-              output: String(item?.output ?? '').slice(0, 20_000),
-              explanation: String(item?.explanation ?? '').slice(0, 2_000),
-            }))
-          : exam.problem.samples,
-      };
-    }
-    if (patch.sampleTests !== undefined) {
-      exam.sampleTests = normalizeTestList(patch.sampleTests, '样例');
-    }
-    if (patch.hiddenTests !== undefined) {
-      exam.hiddenTests = normalizeTestList(patch.hiddenTests, '隐藏用例').map((test) => ({
-        ...test,
-        hidden: true,
-      }));
+      const next = normalizeQuestions([
+        {
+          ...current,
+          ...problem,
+          sampleTests: patch.sampleTests ?? current.sampleTests,
+          hiddenTests: patch.hiddenTests ?? current.hiddenTests,
+        },
+      ]);
+      exam.questions[0] = next[0];
+      for (const student of this.data.students) {
+        student.score = this.scoreStudent(student);
+      }
     }
     this.saveSoon();
   }
@@ -539,6 +647,12 @@ export class Store {
     const student = this.findStudent(studentId);
     if (!student) return null;
     const allowed = new Set(this.data.exam.allowedLanguages);
+    const results = Object.fromEntries(
+      Object.entries(student.results ?? {}).map(([questionId, result]) => [
+        questionId,
+        this.sanitizeResult(result, false),
+      ]),
+    );
     return {
       exam: this.publicExam(),
       student: {
@@ -548,10 +662,13 @@ export class Store {
         status: student.status,
         language: student.language,
         codes: student.codes,
+        results,
+        submittedQuestionIds: Object.keys(results),
+        answeredCount: Object.keys(results).length,
+        questionCount: this.questionCount(),
         submittedAt: student.submittedAt,
-        score: student.score,
+        score: this.scoreStudent(student),
         violations: student.violations,
-        result: this.sanitizeResult(student.result, false),
       },
       languages: this.languages().filter((language) => allowed.has(language.id) && language.available),
       starterCode: this.starterCodes(),
@@ -568,15 +685,19 @@ export class Store {
       lastSeen: student.lastSeen,
       language: student.language,
       codes: student.codes,
+      results: student.results ?? {},
+      submittedQuestionIds: Object.keys(student.results ?? {}),
+      answeredCount: this.answeredCount(student),
+      questionCount: this.questionCount(),
       status: student.status,
       submittedAt: student.submittedAt,
-      score: student.score,
-      result: student.result,
+      score: this.scoreStudent(student),
       violations: student.violations,
       online: this.isOnline(student),
     }));
     const total = students.length;
     const submitted = students.filter((s) => s.status === 'submitted' || s.status === 'forced').length;
+    const partial = students.filter((s) => s.status === 'partial').length;
     const online = students.filter((s) => s.online).length;
     const scored = students.filter((s) => typeof s.score === 'number');
     const averageScore = scored.length
@@ -594,8 +715,10 @@ export class Store {
         total,
         online,
         submitted,
+        partial,
         averageScore,
         violationCount,
+        totalQuestions: this.questionCount(),
       },
       credentialRequests: (this.data.credentialRequests ?? [])
         .slice(-10)
@@ -623,7 +746,8 @@ export class Store {
         name: student.name,
         status: student.status,
         language: student.language,
-        score: student.score ?? '',
+        answered: `${this.answeredCount(student)}/${this.questionCount()}`,
+        score: this.scoreStudent(student) ?? '',
         submittedAt: student.submittedAt ? new Date(student.submittedAt).toISOString() : '',
         violations,
       };

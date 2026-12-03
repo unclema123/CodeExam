@@ -113,11 +113,16 @@ test('exam API: auth, run, submit, hidden-test redaction, proctor view', async (
   assert.equal(state.response.status, 200);
   assert.equal(state.json.students.length, 1);
   assert.equal(state.json.students[0].score, 100);
-  assert.equal(state.json.students[0].result.tests.filter((item) => item.hidden)[0].expected.length > 0, true);
+  const questionId = submitted.json.state.exam.questions[0].id;
+  assert.equal(
+    state.json.students[0].results[questionId].tests.filter((item) => item.hidden)[0].expected.length > 0,
+    true,
+  );
   assert.ok(state.json.events.some((event) => event.type === 'submit'));
 
   const config = await call('GET', '/api/config');
-  assert.equal(config.json.exam.hiddenTests, undefined);
+  assert.equal(config.json.exam.questions[0].hiddenTests, undefined);
+  assert.equal(config.json.exam.questions.length > 0, true);
 });
 
 test('exam API: force submit and CSV export', async () => {

@@ -187,7 +187,7 @@ export function createApp() {
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     return next();
   });
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/health', (req, res) => {
     res.json({
@@ -236,9 +236,14 @@ export function createApp() {
     '/api/student/save',
     studentAuth,
     asyncRoute(async (req, res) => {
+      const questionId = String(req.body?.questionId ?? store.exam.questions[0]?.id ?? '');
       const language = String(req.body?.language ?? req.student.language);
       const code = String(req.body?.code ?? '');
-      store.saveCode(req.student, { language, code });
+      try {
+        store.saveCode(req.student, { questionId, language, code });
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
       scheduleBroadcast(250);
       res.json({ ok: true, savedAt: now() });
     }),
@@ -269,23 +274,29 @@ export function createApp() {
       if (req.student.status === 'submitted' || req.student.status === 'forced') {
         return res.status(409).json({ error: '已经交卷，不能再运行' });
       }
+      const questionId = String(req.body?.questionId ?? store.exam.questions[0]?.id ?? '');
+      const question = store.findQuestion(questionId);
+      if (!question) return res.status(400).json({ error: '题目不存在' });
+      if (req.student.results?.[question.id]) {
+        return res.status(409).json({ error: '本题已提交，不能再运行' });
+      }
       if (runningStudents.has(req.student.id)) {
         return res.status(429).json({ error: '上一段代码还在运行，请稍候' });
       }
       const language = String(req.body?.language ?? req.student.language);
       const code = String(req.body?.code ?? '');
       try {
-        store.saveCode(req.student, { language, code });
+        store.saveCode(req.student, { questionId, language, code });
       } catch (error) {
         return res.status(400).json({ error: error.message });
       }
       runningStudents.add(req.student.id);
       try {
-        const result = await runCode(language, code, store.exam.sampleTests, { timeoutMs: 2_500 });
+        const result = await runCode(language, code, question.sampleTests, { timeoutMs: 2_500 });
         store.recordEvent(
           req.student,
           'run',
-          `${language} · 样例 ${result.passedCount}/${result.totalCount}`,
+          `${question.title} · ${language} · 样例 ${result.passedCount}/${result.totalCount}`,
         );
         scheduleBroadcast(0);
         return res.json({ result });
@@ -303,21 +314,27 @@ export function createApp() {
       if (req.student.status === 'submitted' || req.student.status === 'forced') {
         return res.status(409).json({ error: '已经交卷' });
       }
+      const questionId = String(req.body?.questionId ?? store.exam.questions[0]?.id ?? '');
+      const question = store.findQuestion(questionId);
+      if (!question) return res.status(400).json({ error: '题目不存在' });
+      if (req.student.results?.[question.id]) {
+        return res.status(409).json({ error: '本题已提交，不能重复提交' });
+      }
       if (runningStudents.has(req.student.id)) {
         return res.status(429).json({ error: '代码还在运行，请稍候' });
       }
       const language = String(req.body?.language ?? req.student.language);
       const code = String(req.body?.code ?? '');
       try {
-        store.saveCode(req.student, { language, code });
+        store.saveCode(req.student, { questionId, language, code });
       } catch (error) {
         return res.status(400).json({ error: error.message });
       }
       runningStudents.add(req.student.id);
       try {
-        const tests = [...store.exam.sampleTests, ...store.exam.hiddenTests];
+        const tests = [...question.sampleTests, ...question.hiddenTests];
         const result = await runCode(language, code, tests, { timeoutMs: 2_500 });
-        store.recordSubmission(req.student, { language, code, result });
+        store.recordSubmission(req.student, { questionId, language, code, result });
         scheduleBroadcast(0);
         return res.json({
           result: store.sanitizeResult(result, false),
@@ -360,9 +377,13 @@ export function createApp() {
   });
 
   app.put('/api/proctor/exam', proctorAuth, (req, res) => {
-    store.updateExam(req.body ?? {});
+    try {
+      store.updateExam(req.body ?? {});
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : '保存试卷失败' });
+    }
     scheduleBroadcast(0);
-    res.json({ ok: true, state: store.proctorView() });
+    return res.json({ ok: true, state: store.proctorView() });
   });
 
   app.post(
@@ -465,12 +486,13 @@ export function createApp() {
 
   app.get('/api/proctor/export', proctorAuth, (req, res) => {
     const rows = store.exportRows();
-    const header = ['学号', '姓名', '状态', '语言', '得分', '交卷时间', '违规统计'];
+    const header = ['学号', '姓名', '状态', '语言', '已答题数', '得分', '交卷时间', '违规统计'];
     const lines = [header, ...rows.map((row) => [
       row.studentNo,
       row.name,
       row.status,
       row.language,
+      row.answered,
       row.score,
       row.submittedAt,
       row.violations,

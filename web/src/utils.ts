@@ -67,6 +67,7 @@ export const examStatusText: Record<ExamStatus, string> = {
 export const studentStatusText: Record<StudentStatus, string> = {
   joined: '已进入',
   coding: '答题中',
+  partial: '部分交卷',
   submitted: '已交卷',
   forced: '强制交卷',
   absent: '未交卷',
