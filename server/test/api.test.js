@@ -9,6 +9,7 @@ process.env.DB_PATH = path.join(dbDir, 'db.json');
 process.env.PROCTOR_KEY = 'test-proctor-key';
 process.env.EXAM_CODE = 'TESTCODE';
 process.env.SHARE_CODE = 'test-share-code';
+process.env.LOCAL_APPROVAL = '1';
 delete process.env.OWNER_EMAIL;
 
 const { startServer } = await import('../src/index.js');
@@ -193,38 +194,28 @@ test('exam API: code and submit are accepted in the short end-of-exam grace wind
   assert.equal(submitted.json.state.student.status, 'submitted');
 });
 
-test('exam API: credential changes require email config and a valid approval link', async () => {
+test('exam API: local approval rotates credentials without sending email', async () => {
   const login = await call('POST', '/api/proctor/login', { key: 'test-proctor-key' });
   const proctorToken = login.json.token;
 
-  const unavailable = await call('POST', '/api/proctor/credentials/request', {
+  const requested = await call('POST', '/api/proctor/credentials/request', {
     token: proctorToken,
-    currentKey: 'test-proctor-key',
-    joinCode: 'NEWCODE1',
-    proctorKey: 'new-proctor-key',
-    confirmKey: 'new-proctor-key',
-  });
-  assert.equal(unavailable.response.status, 503);
-  assert.match(unavailable.json.error, /OWNER_EMAIL/);
-
-  const request = store.requestCredentialChange({
     currentKey: 'test-proctor-key',
     joinCode: 'newcode1',
     proctorKey: 'new-proctor-key',
-    requestedBy: '测试监考',
+    confirmKey: 'new-proctor-key',
   });
-  assert.equal(request.joinCode, 'NEWCODE1');
-  assert.equal(request.status, 'pending');
+  assert.equal(requested.response.status, 200);
+  assert.equal(requested.json.localApproval, true);
+  assert.equal(typeof requested.json.approvePath, 'string');
+  assert.equal(typeof requested.json.rejectPath, 'string');
+  assert.equal(requested.json.state.credentialRequests[0].status, 'pending');
   assert.equal(store.checkProctorKey('new-proctor-key'), false);
 
-  const forbidden = await fetch(
-    `${base}/api/credentials/${encodeURIComponent(request.token)}/decision?action=approve`,
-  );
-  assert.equal(forbidden.status, 403);
+  const noShareCode = await fetch(`${base}${requested.json.approvePath.replace(/&sharecode=[^&]+$/, '')}`);
+  assert.equal(noShareCode.status, 403);
 
-  const approvedResponse = await fetch(
-    `${base}/api/credentials/${encodeURIComponent(request.token)}/decision?action=approve&sharecode=test-share-code`,
-  );
+  const approvedResponse = await fetch(`${base}${requested.json.approvePath}`);
   assert.equal(approvedResponse.status, 200);
   assert.match(await approvedResponse.text(), /已批准修改/);
   assert.equal(store.data.exam.joinCode, 'NEWCODE1');

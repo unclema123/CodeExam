@@ -3673,3 +3673,18 @@ input[aria-invalid="true"]:focus {
   background: var(--panel-3);
   box-shadow: 0 1px 3px rgba(29, 49, 70, 0.12);
 }
+
+.credential-approval {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+
+.credential-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}

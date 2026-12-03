@@ -30,7 +30,7 @@
 ### 监考端
 
 - 监考口令登录。
-- 修改考试码 / 监考口令：输入当前口令提交申请，管理员在邮箱中批准后立即生效，并清空所有监考会话。
+- 修改考试码 / 监考口令：输入当前口令提交申请，管理员通过邮件或本地审批链接批准后立即生效，并清空所有监考会话。
 - 开始考试 / 结束考试 / 重置本场。
 - 实时统计：在线人数、已交卷、平均分、监考事件数。
 - 考生列表：姓名、学号、状态、语言、得分、违规数、最后在线时间。
@@ -136,9 +136,10 @@ CodeExam.bat
 | 服务端口 | `4310`（便携包 `4380`） | `PORT` |
 | 监听地址 | `127.0.0.1`（仅本机）；`0.0.0.0` 允许局域网 | `HOST` |
 | 数据文件 | `server/data/db.json` | `DB_PATH` |
-| 审批邮箱 | 空（未配置时不能提交凭据申请） | `OWNER_EMAIL` |
+| 审批邮箱 | 空（未配置时不能发邮件审批） | `OWNER_EMAIL` |
 | 邮件里的外部访问地址 | 空（回退到本机地址） | `APP_BASE_URL` |
 | 审批链接校验码 | 空 | `SHARE_CODE` |
+| 本地审批模式 | 关闭 | `LOCAL_APPROVAL=1` 开启 |
 
 项目根目录的 `.env` 会被自动加载（已存在的环境变量优先）。复制 `.env.example` 后修改：
 
@@ -148,15 +149,18 @@ HOST=127.0.0.1
 PROCTOR_KEY=换成你的监考口令
 EXAM_CODE=换成你的考试码
 DB_PATH=./server/data/db.json
-# 凭据修改审批（可选）
+# 凭据修改审批（二选一）
+# 方式 A：邮件审批
 OWNER_EMAIL=owner@example.com
 APP_BASE_URL=https://exam.example.com
 SHARE_CODE=随机校验码
+# 方式 B：本地审批（不依赖外网；仅可信环境）
+# LOCAL_APPROVAL=1
 ```
 
 > **正式使用前必须修改默认口令和考试码。** 演示默认值写在登录页和 README 中，不能用于真实考试。
 >
-> **凭据审批的隐私说明：** 当前实现通过第三方 FormSubmit 发送邮件，邮件正文包含新考试码和新监考口令，并带有 30 分钟内有效的批准/拒绝链接；配置 `SHARE_CODE` 后链接还会校验该码。请只在可接受该风险的环境使用，正式部署建议替换为自建邮件服务或带登录的后台审批。
+> **凭据审批说明：** 邮件模式通过第三方 FormSubmit 发送，邮件正文包含新考试码和新监考口令，并带有 30 分钟内有效的批准/拒绝链接；配置 `SHARE_CODE` 后链接还会校验该码。FormSubmit 在部分网络环境下无法访问，此时可使用 `LOCAL_APPROVAL=1`：不发送邮件，直接把批准/拒绝链接显示在监考端。本地模式只适合可信单机/局域网，不要在对公网开放的部署中开启。
 
 ---
 
@@ -327,7 +331,7 @@ code-exam/
 | POST | `/api/proctor/exam/reset` | 清空本场数据 |
 | PUT | `/api/proctor/exam` | 修改试卷（考试中禁止） |
 | POST | `/api/proctor/credentials/request` | 申请修改考试码/监考口令（需当前口令） |
-| GET | `/api/credentials/:token/decision` | 邮件审批链接：`action=approve\|reject`，可选 `sharecode` |
+| GET | `/api/credentials/:token/decision` | 审批链接：`action=approve\|reject`，可选 `sharecode` |
 | POST | `/api/proctor/student/:id/force-submit` | 强制交卷 |
 | GET | `/api/proctor/export` | CSV 导出 |
 | GET | `/api/stream?role=student\|proctor&token=...` | SSE 实时状态 |

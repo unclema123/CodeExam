@@ -115,10 +115,16 @@ export const api = {
     token: string,
     payload: { currentKey: string; joinCode: string; proctorKey: string; confirmKey: string },
   ) =>
-    request<{ ok: true; requestId: string; expiresAt: number; ownerEmail: string; state: ProctorView }>(
-      '/api/proctor/credentials/request',
-      json({ token, ...payload }),
-    ),
+    request<{
+      ok: true;
+      requestId: string;
+      expiresAt: number;
+      ownerEmail: string;
+      localApproval: boolean;
+      approvePath: string | null;
+      rejectPath: string | null;
+      state: ProctorView;
+    }>('/api/proctor/credentials/request', json({ token, ...payload })),
 
   forceSubmit: (token: string, studentId: string) =>
     request<{ ok: true; state: ProctorView }>(

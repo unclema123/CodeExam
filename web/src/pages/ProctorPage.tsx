@@ -88,6 +88,7 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
   const [credentialOpen, setCredentialOpen] = useState(false);
   const [credentialForm, setCredentialForm] = useState<CredentialFormState>(EMPTY_CREDENTIAL_FORM);
   const [credentialError, setCredentialError] = useState('');
+  const [credentialLinks, setCredentialLinks] = useState<{ approve: string; reject: string } | null>(null);
   const [toast, setToast] = useState('');
   const selectedRef = useRef<string | null>(null);
 
@@ -276,8 +277,14 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
 
   const openCredentialModal = () => {
     setCredentialError('');
+    setCredentialLinks(null);
     setCredentialForm({ ...EMPTY_CREDENTIAL_FORM, joinCode: exam?.joinCode ?? '' });
     setCredentialOpen(true);
+  };
+
+  const closeCredentialModal = () => {
+    setCredentialOpen(false);
+    setCredentialLinks(null);
   };
 
   const submitCredentialChange = async () => {
@@ -308,6 +315,11 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
         confirmKey,
       });
       applyView(response.state);
+      if (response.localApproval && response.approvePath && response.rejectPath) {
+        setCredentialLinks({ approve: response.approvePath, reject: response.rejectPath });
+        setToast('本地审批模式：请点击下方批准或拒绝链接');
+        return;
+      }
       setCredentialOpen(false);
       setCredentialForm(EMPTY_CREDENTIAL_FORM);
       setToast(`审批申请已发送至 ${response.ownerEmail}`);
@@ -705,21 +717,21 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
       )}
 
       {credentialOpen && (
-        <div className="modal-backdrop" onClick={() => setCredentialOpen(false)}>
+        <div className="modal-backdrop" onClick={closeCredentialModal}>
           <div className="settings-modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-head">
               <div>
                 <span className="panel-kicker">CREDENTIALS</span>
                 <h2>修改考试码 / 监考口令</h2>
                 <p>
-                  提交后会向管理员邮箱发送审批申请；需输入当前监考口令验证身份，
+                  提交后进入审批流程（管理员邮件或本地审批）；需输入当前监考口令验证身份，
                   批准后立即生效。
                 </p>
               </div>
               <button
                 type="button"
                 className="icon-button"
-                onClick={() => setCredentialOpen(false)}
+                onClick={closeCredentialModal}
                 aria-label="关闭"
               >
                 ×
@@ -802,6 +814,33 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
                 )}
               </div>
 
+              {credentialLinks && (
+                <div className="credential-approval">
+                  <div className="section-label">本地审批模式</div>
+                  <div className="section-note">
+                    没有发送邮件。请在 30 分钟内点击下面任一链接；批准后立即生效，并清空所有监考会话。
+                  </div>
+                  <div className="credential-approval-actions">
+                    <a
+                      className="button primary"
+                      href={credentialLinks.approve}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      批准修改
+                    </a>
+                    <a
+                      className="button danger"
+                      href={credentialLinks.reject}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      拒绝修改
+                    </a>
+                  </div>
+                </div>
+              )}
+
               {credentialError && <div className="inline-error">{credentialError}</div>}
               {exam?.status === 'running' && (
                 <div className="section-note">考试进行中不能修改凭据，请结束或重置后再提交申请。</div>
@@ -809,16 +848,16 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
             </div>
 
             <div className="modal-foot">
-              <button type="button" className="button ghost" onClick={() => setCredentialOpen(false)}>
+              <button type="button" className="button ghost" onClick={closeCredentialModal}>
                 取消
               </button>
               <button
                 type="button"
                 className="button primary"
                 onClick={() => void submitCredentialChange()}
-                disabled={busy !== null || exam?.status === 'running'}
+                disabled={busy !== null || exam?.status === 'running' || credentialLinks !== null}
               >
-                {busy === 'credentials' ? '提交中…' : '提交审批申请'}
+                {busy === 'credentials' ? '提交中…' : credentialLinks ? '申请已创建' : '提交审批申请'}
               </button>
             </div>
           </div>

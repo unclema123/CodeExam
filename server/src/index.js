@@ -16,6 +16,9 @@ const SUBMIT_GRACE_MS = 5_000;
 const OWNER_EMAIL = String(process.env.OWNER_EMAIL || '').trim();
 const APP_BASE_URL = String(process.env.APP_BASE_URL || '').replace(/\/$/, '');
 const SHARE_CODE = String(process.env.SHARE_CODE || '').trim();
+const LOCAL_APPROVAL = ['1', 'true', 'yes', 'on'].includes(
+  String(process.env.LOCAL_APPROVAL || '').toLowerCase(),
+);
 const clients = new Set();
 const runningStudents = new Set();
 let broadcastTimer = null;
@@ -27,13 +30,17 @@ function lanUrls(port) {
     .map((item) => `http://${item.address}:${port}`);
 }
 
+function credentialPath(token, action) {
+  const params = new URLSearchParams({ action });
+  if (SHARE_CODE) params.set('sharecode', SHARE_CODE);
+  return `/api/credentials/${encodeURIComponent(token)}/decision?${params.toString()}`;
+}
+
 function credentialUrl(token, action) {
   const base =
     APP_BASE_URL ||
     `http://${HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST}:${PORT}`;
-  const params = new URLSearchParams({ action });
-  if (SHARE_CODE) params.set('sharecode', SHARE_CODE);
-  return `${base}/api/credentials/${encodeURIComponent(token)}/decision?${params.toString()}`;
+  return `${base}${credentialPath(token, action)}`;
 }
 
 async function sendCredentialEmail(request) {
@@ -58,6 +65,7 @@ async function sendCredentialEmail(request) {
   ].join('\n');
   const response = await fetch(`https://formsubmit.co/ajax/${OWNER_EMAIL}`, {
     method: 'POST',
+    signal: AbortSignal.timeout(10_000),
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -361,7 +369,7 @@ export function createApp() {
     '/api/proctor/credentials/request',
     proctorAuth,
     asyncRoute(async (req, res) => {
-      if (!OWNER_EMAIL) {
+      if (!LOCAL_APPROVAL && !OWNER_EMAIL) {
         return res.status(503).json({ error: '服务器未配置 OWNER_EMAIL，无法发送审批申请' });
       }
       let request;
@@ -371,19 +379,24 @@ export function createApp() {
         const status = error?.code === 'INVALID_CURRENT_KEY' ? 401 : 400;
         return res.status(status).json({ error: error instanceof Error ? error.message : '提交申请失败' });
       }
-      try {
-        await sendCredentialEmail(request);
-      } catch (error) {
-        store.markCredentialRequestEmailFailed(request.token);
-        return res.status(502).json({
-          error: `申请已创建，但邮件发送失败：${error instanceof Error ? error.message : '未知错误'}`,
-        });
+      if (!LOCAL_APPROVAL) {
+        try {
+          await sendCredentialEmail(request);
+        } catch (error) {
+          store.markCredentialRequestEmailFailed(request.token);
+          return res.status(502).json({
+            error: `申请已创建，但邮件发送失败：${error instanceof Error ? error.message : '未知错误'}`,
+          });
+        }
       }
       return res.json({
         ok: true,
         requestId: request.id,
         expiresAt: request.expiresAt,
-        ownerEmail: OWNER_EMAIL,
+        ownerEmail: LOCAL_APPROVAL ? '' : OWNER_EMAIL,
+        localApproval: LOCAL_APPROVAL,
+        approvePath: LOCAL_APPROVAL ? credentialPath(request.token, 'approve') : null,
+        rejectPath: LOCAL_APPROVAL ? credentialPath(request.token, 'reject') : null,
         state: store.proctorView(),
       });
     }),
