@@ -188,9 +188,7 @@ export default function WeeklyPage({ session, onExit }: WeeklyPageProps) {
                 删除这条
               </button>
             )}
-            <span className="weekly-hint">
-              只有你自己和监考端能看到；其他人登录后看不到你的任何记录。
-            </span>
+            <span className="weekly-hint">只有你和监考端能看到。</span>
           </div>
 
           {error && <div className="inline-error">{error}</div>}

@@ -4,40 +4,7 @@ import ThemeToggle from '../components/ThemeToggle';
 import type { PublicConfig } from '../types';
 import { classNames, examStatusText, formatTime } from '../utils';
 
-
-
-const references = [
-  {
-    name: 'Judge0',
-    href: 'https://github.com/judge0/judge0',
-    tag: '沙箱执行',
-    description: '把不可信代码放进隔离环境执行，再通过 API 返回编译错误与判题结果。',
-  },
-  {
-    name: 'Piston',
-    href: 'https://github.com/engineer-man/piston',
-    tag: '多语言运行',
-    description: '多语言 runtime 矩阵与统一执行接口，适合扩展 C++、Go、Rust 等语言。',
-  },
-  {
-    name: 'HUSTOJ',
-    href: 'https://github.com/hustoj/hustoj',
-    tag: '评测流程',
-    description: '题目、提交、判题状态与榜单的经典开源实现，参考其状态机与用例组织。',
-  },
-  {
-    name: 'Monaco Editor',
-    href: 'https://github.com/microsoft/monaco-editor',
-    tag: '代码编辑器',
-    description: 'VS Code 同源编辑器；本系统用 marker 把编译/运行错误定位到具体行。',
-  },
-  {
-    name: 'Judge-Girl',
-    href: 'https://github.com/Judge-Girl/Judge-Girl',
-    tag: '考试架构',
-    description: '云原生在线判题系统的服务拆分参考，启发了学生端与监考端的职责划分。',
-  },
-];
+const REPO_URL = 'https://github.com/unclema123/CodeExam';
 
 export default function Landing() {
   const [config, setConfig] = useState<PublicConfig | null>(null);
@@ -73,8 +40,7 @@ export default function Landing() {
           <a href="/student">学生端</a>
           <a href="/proctor">监考端</a>
           <a href="/account">每周记录</a>
-          <a href="#references">GitHub 参考</a>
-          <a className="nav-gh" href="https://github.com/judge0/judge0" target="_blank" rel="noreferrer">
+          <a className="nav-gh" href={REPO_URL} target="_blank" rel="noreferrer">
             GitHub ↗
           </a>
           <ThemeToggle />
@@ -91,11 +57,15 @@ export default function Landing() {
             <h1>
               考试就只考试。
               <br />
-              <span>学生写代码，监考看现场。</span>
+              <span>
+                学生写代码，
+                <br />
+                监考看现场。
+              </span>
             </h1>
             <p className="hero-lede">
-              一个可以真正用来机试的 Web 系统：自选编程语言、在线编译运行、逐用例判题、
-              编译与运行时错误直接定位到行；监考端实时看到在线状态、代码快照、交卷进度和异常事件。
+              自选语言、在线编译运行、逐用例判题；编译与运行时错误直接定位到行。
+              监考端实时看到在线状态、代码快照、交卷进度和异常事件。
             </p>
             <div className="hero-actions">
               <a className="button primary large" href="/student">
@@ -104,11 +74,6 @@ export default function Landing() {
               <a className="button ghost large" href="/proctor">
                 打开监考台
               </a>
-            </div>
-            <div className="hero-points">
-              <span>✓ 不调用大模型</span>
-              <span>✓ 不做 AI 提示</span>
-              <span>✓ 不提供 Agent 服务</span>
             </div>
           </div>
 
@@ -189,113 +154,39 @@ export default function Landing() {
           </div>
         )}
 
-        <section id="roles" className="roles-section">
-          <div className="section-heading">
-            <div>
-              <div className="eyebrow">两个独立入口</div>
-              <h2>学生端与监考端已分开</h2>
-            </div>
-            <p>学生走 /student，监考走 /proctor；各自只有自己的登录表单，不再混在同一个首页。</p>
-          </div>
-
+        <section className="roles-section">
           <div className="role-grid">
-            <article className="role-card student-card">
+            <a className="role-card student-card" href="/student">
               <div className="role-icon">⌨</div>
               <div className="role-kicker">STUDENT</div>
               <h3>学生端</h3>
-              <p>选语言、写代码、跑样例、交卷。编译错误和运行异常会直接显示行号。</p>
-              <div className="role-actions">
-                <a className="button primary full" href="/student">
-                  进入学生端 →
-                </a>
-                <p className="form-note">
-                  当前语言：{availableLanguages.map((item) => item.label).join(' / ') || '等待后端检测'}
-                </p>
-              </div>
-            </article>
+              <p>选语言、写代码、跑样例、交卷。编译错误和运行异常直接显示行号。</p>
+              <span className="role-enter">进入学生端 →</span>
+            </a>
 
-            <article className="role-card proctor-card">
+            <a className="role-card proctor-card" href="/proctor">
               <div className="role-icon">◈</div>
               <div className="role-kicker">PROCTOR</div>
               <h3>监考端</h3>
               <p>开始 / 结束考试，查看在线状态、代码快照、交卷成绩与切屏等异常事件。</p>
-              <div className="role-actions">
-                <a className="button secondary full" href="/proctor">
-                  进入监考台 →
-                </a>
-                <div className="proctor-mini">
-                  <span>实时 SSE</span>
-                  <span>代码快照</span>
-                  <span>CSV 导出</span>
-                </div>
-              </div>
-            </article>
+              <span className="role-enter">进入监考台 →</span>
+            </a>
           </div>
-        </section>
 
-        <section className="feature-grid">
-          <div className="feature">
-            <span className="feature-num">01</span>
-            <h3>多语言自选</h3>
-            <p>按机器实际安装情况提供 Python、Java、JavaScript、C11 与 C++17，未安装的语言自动隐藏。</p>
-          </div>
-          <div className="feature">
-            <span className="feature-num">02</span>
-            <h3>错误可定位</h3>
-            <p>编译失败、语法错误、运行时异常都会解析出行号，并在编辑器里打上红色标记。</p>
-          </div>
-          <div className="feature">
-            <span className="feature-num">03</span>
-            <h3>过程可见</h3>
-            <p>监考端实时收到切屏、失焦、粘贴、退出全屏等事件，支持强制交卷。</p>
-          </div>
-          <div className="feature">
-            <span className="feature-num">04</span>
-            <h3>无 AI 干扰</h3>
-            <p>没有聊天框、没有代码补全模型、没有 Agent 工具调用；只有编译器和测试用例。</p>
-          </div>
-        </section>
-
-        <section id="references" className="references-section">
-          <div className="section-heading">
-            <div>
-              <div className="eyebrow">OPEN SOURCE REFERENCES</div>
-              <h2>链接 GitHub，站在已有系统上</h2>
-            </div>
-            <p>
-              本项目参考以下开源项目的架构与交互，不直接复制代码。正式部署时，建议把本地判题替换为隔离执行服务。
-            </p>
-          </div>
-          <div className="reference-grid">
-            {references.map((reference) => (
-              <a
-                className="reference-card"
-                key={reference.name}
-                href={reference.href}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <div className="reference-top">
-                  <strong>{reference.name}</strong>
-                  <span>{reference.tag}</span>
-                </div>
-                <p>{reference.description}</p>
-                <span className="reference-link">github.com ↗</span>
-              </a>
-            ))}
-          </div>
-          <div className="reference-note">
-            <strong>实现说明：</strong>
-            本 MVP 使用本机子进程执行代码，便于零依赖演示；这不是安全沙箱。真实考试请使用 Judge0 / Piston
-            或容器化 runner，并限制网络、文件系统和资源配额。
-          </div>
+          <a className="weekly-strip" href="/account">
+            <span>
+              <strong>每周记录</strong>
+              注册个人账号，每周写一次进展；只有本人和管理员能看。
+            </span>
+            <span className="weekly-strip-arrow">→</span>
+          </a>
         </section>
       </main>
 
       <footer className="landing-footer">
         <span>CodeExam · 程序机试</span>
-        <span>本地演示版 · 无 AI / Agent</span>
         <span>{config ? `服务器时间 ${formatTime(config.serverTime)}` : ' '}</span>
+        <span>无 AI / Agent</span>
       </footer>
     </div>
   );

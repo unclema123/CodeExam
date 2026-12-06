@@ -75,9 +75,7 @@ export default function AccountPage({ onAuthed, onBack }: AccountPageProps) {
           <div className="role-icon">✎</div>
           <div className="role-kicker">WEEKLY LOG</div>
           <h3>{mode === 'login' ? '登录你的周记' : '注册一个账号'}</h3>
-          <p>
-            每周写一次这周干了什么。记录只属于你自己，别人看不到；监考端可以查看全部账号的周记。
-          </p>
+          <p>每周写一次这周干了什么。记录只有你和管理员能看到，别人看不到。</p>
 
           <div className="account-tabs">
             <button
