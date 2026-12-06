@@ -39,7 +39,6 @@ export default function Landing() {
         <nav>
           <a href="/student">学生端</a>
           <a href="/proctor">监考端</a>
-          <a href="/account">每周记录</a>
           <a className="nav-gh" href={REPO_URL} target="_blank" rel="noreferrer">
             GitHub ↗
           </a>
@@ -172,14 +171,6 @@ export default function Landing() {
               <span className="role-enter">进入监考台 →</span>
             </a>
           </div>
-
-          <a className="weekly-strip" href="/account">
-            <span>
-              <strong>每周记录</strong>
-              注册个人账号，每周写一次进展；只有本人和管理员能看。
-            </span>
-            <span className="weekly-strip-arrow">→</span>
-          </a>
         </section>
       </main>
 

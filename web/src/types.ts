@@ -196,6 +196,8 @@ export interface AccountPublic {
 export interface AccountSession {
   accountId: string;
   token: string;
+  username?: string;
+  displayName?: string;
 }
 
 export interface AccountAuthResponse {

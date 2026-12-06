@@ -141,7 +141,12 @@ export default function App() {
         onExit={exitStudent}
       />
     ) : (
-      <StudentEntry onJoined={handleStudentJoined} />
+      <StudentEntry
+        onJoined={handleStudentJoined}
+        accountSession={accountSession}
+        onOpenWeekly={() => navigate('weekly')}
+        onNeedAccount={() => navigate('account')}
+      />
     );
   }
 

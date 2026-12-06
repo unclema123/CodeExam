@@ -3,6 +3,7 @@ import { api, ApiError } from '../api';
 import CodeEditor from '../components/CodeEditor';
 import ResultPanel from '../components/ResultPanel';
 import ThemeToggle from '../components/ThemeToggle';
+import WeeklyAdminPanel from '../components/WeeklyAdminPanel';
 import type { ExamPatch, ProctorStudent, ProctorView } from '../types';
 import {
   classNames,
@@ -118,6 +119,7 @@ function parseTests(text: string, label: string) {
 
 export default function ProctorPage({ token, onExit }: ProctorPageProps) {
   const [view, setView] = useState<ProctorView | null>(null);
+  const [tab, setTab] = useState<'exam' | 'weekly'>('exam');
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -530,15 +532,26 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
             <strong>{formatClock(remaining)}</strong>
           </div>
           <ThemeToggle compact />
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => {
-              window.location.href = '/weekly-admin';
-            }}
-          >
-            周记
-          </button>
+          <div className="proctor-tabs" role="tablist" aria-label="监考台视图">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'exam'}
+              className={tab === 'exam' ? 'proctor-tab active' : 'proctor-tab'}
+              onClick={() => setTab('exam')}
+            >
+              监考
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'weekly'}
+              className={tab === 'weekly' ? 'proctor-tab active' : 'proctor-tab'}
+              onClick={() => setTab('weekly')}
+            >
+              周记
+            </button>
+          </div>
           <button type="button" className="text-button" onClick={() => window.confirm('退出监考台？') && onExit()}>
             退出
           </button>
@@ -556,6 +569,10 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
       )}
 
       <main className="proctor-main">
+        {tab === 'weekly' ? (
+          <WeeklyAdminPanel token={token} />
+        ) : (
+          <>
         <section className="proctor-head">
           <div>
             <div className="eyebrow">LIVE PROCTORING</div>
@@ -730,6 +747,8 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
             </div>
           </section>
         </div>
+          </>
+        )}
       </main>
 
       {selected && (

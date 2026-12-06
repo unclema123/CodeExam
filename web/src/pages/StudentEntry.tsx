@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api';
 import ThemeToggle from '../components/ThemeToggle';
-import type { JoinResponse, PublicConfig } from '../types';
+import type { AccountSession, JoinResponse, PublicConfig } from '../types';
 import { classNames, examStatusText, formatTime } from '../utils';
 
 interface StudentEntryProps {
   onJoined: (data: JoinResponse) => void;
+  accountSession?: AccountSession | null;
+  onOpenWeekly?: () => void;
+  onNeedAccount?: () => void;
 }
 
-export default function StudentEntry({ onJoined }: StudentEntryProps) {
+export default function StudentEntry({
+  onJoined,
+  accountSession = null,
+  onOpenWeekly,
+  onNeedAccount,
+}: StudentEntryProps) {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [configError, setConfigError] = useState('');
   const [name, setName] = useState('');
@@ -213,6 +221,28 @@ export default function StudentEntry({ onJoined }: StudentEntryProps) {
                 <li>运行样例不会计分，交卷后按样例与隐藏用例判题。</li>
                 <li>切屏、粘贴、退出全屏会记录为异常事件。</li>
               </ul>
+
+              <div className="weekly-entry">
+                <div className="section-label">每周记录</div>
+                {accountSession ? (
+                  <>
+                    <p>
+                      已登录：
+                      {accountSession.displayName ?? accountSession.username ?? '个人账号'}
+                    </p>
+                    <button type="button" className="button ghost full" onClick={onOpenWeekly}>
+                      写本周记录 →
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p>个人账号，每周记一次进展；只有你和监考端能看。</p>
+                    <button type="button" className="button ghost full" onClick={onNeedAccount}>
+                      登录 / 注册 →
+                    </button>
+                  </>
+                )}
+              </div>
             </aside>
           </div>
         </section>

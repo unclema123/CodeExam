@@ -38,7 +38,12 @@ export default function AccountPage({ onAuthed, onBack }: AccountPageProps) {
         mode === 'login'
           ? await api.accountLogin(name, password)
           : await api.accountRegister(name, password, displayName.trim());
-      onAuthed({ accountId: data.accountId, token: data.token });
+      onAuthed({
+        accountId: data.accountId,
+        token: data.token,
+        username: data.account.username,
+        displayName: data.account.displayName,
+      });
     } catch (caught) {
       setError(caught instanceof ApiError || caught instanceof Error ? caught.message : '操作失败');
     } finally {
