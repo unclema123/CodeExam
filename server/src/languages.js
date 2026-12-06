@@ -50,6 +50,7 @@ const python = findPython();
 const javac = javaTool('javac');
 const java = javaTool('java');
 const hasJava = works(javac, ['-version']) && works(java, ['-version']);
+const hasC = works('gcc', ['--version']);
 const hasCpp = works('g++', ['--version']);
 
 const base = {
@@ -140,6 +141,28 @@ console.log(0);
       command: process.execPath,
       args: ['--max-old-space-size=128', 'main.js'],
     },
+  },
+  c: {
+    id: 'c',
+    label: 'C11',
+    monaco: 'c',
+    extension: '.c',
+    available: hasC,
+    reason: hasC ? '' : '未找到 gcc（Windows 可安装 MinGW / MSYS2）',
+    starter: `#include <stdio.h>
+
+int main(void) {
+    /* TODO: 在这里编写你的代码 */
+    printf("%d\\n", 0);
+    return 0;
+}
+`,
+    compile: hasC
+      ? { command: 'gcc', args: ['-std=c11', '-O2', '-pipe', 'main.c', '-o', isWindows ? 'main.exe' : 'main'] }
+      : null,
+    run: hasC
+      ? { command: isWindows ? '.\\main.exe' : './main', args: [] }
+      : null,
   },
   cpp: {
     id: 'cpp',

@@ -236,7 +236,7 @@ export default function Landing() {
           <div className="feature">
             <span className="feature-num">01</span>
             <h3>多语言自选</h3>
-            <p>按机器实际安装情况提供 Python、Java、JavaScript 与 C++17，未安装的语言自动隐藏。</p>
+            <p>按机器实际安装情况提供 Python、Java、JavaScript、C11 与 C++17，未安装的语言自动隐藏。</p>
           </div>
           <div className="feature">
             <span className="feature-num">02</span>

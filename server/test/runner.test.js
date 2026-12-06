@@ -136,3 +136,42 @@ int main() {
   assert.equal(result.passed, true);
   assert.equal(result.passedCount, 2);
 });
+
+test('c compiles and runs against all sample tests', { skip: !LANGUAGES.c.available }, async () => {
+  const code = `#include <stdio.h>
+
+int main(void) {
+    int n;
+    if (scanf("%d", &n) != 1) return 1;
+    long long value, best, cur;
+    if (scanf("%lld", &value) != 1) return 1;
+    best = cur = value;
+    for (int i = 1; i < n; i++) {
+        if (scanf("%lld", &value) != 1) return 1;
+        cur = value > cur + value ? value : cur + value;
+        if (cur > best) best = cur;
+    }
+    printf("%lld\\n", best);
+    return 0;
+}
+`;
+  const result = await runCode('c', code, tests);
+  assert.equal(result.phase, 'done');
+  assert.equal(result.passed, true);
+  assert.equal(result.passedCount, 2);
+});
+
+test('c reports a compile error with a line number', { skip: !LANGUAGES.c.available }, async () => {
+  const broken = `#include <stdio.h>
+
+int main(void) {
+    printf("%d\\n", undeclared_value);
+    return 0;
+}
+`;
+  const result = await runCode('c', broken, [tests[0]]);
+  assert.equal(result.phase, 'compile');
+  assert.ok(result.diagnostics.length > 0);
+  assert.equal(result.diagnostics[0].line, 4);
+  assert.match(result.diagnostics[0].message, /error|undeclared/i);
+});

@@ -86,11 +86,15 @@ function parseJavaScript(stderr) {
   return list;
 }
 
-function parseCpp(stderr) {
+function parseGcc(stderr, extension) {
   const list = [];
   const seen = new Set();
+  const pattern = new RegExp(
+    `main\\.${extension}:(\\d+):(\\d+):\\s*(?:fatal\\s+)?(?:error|warning):\\s*(.+)$`,
+    'i',
+  );
   for (const line of linesOf(stderr)) {
-    const match = line.match(/main\.cpp:(\d+):(\d+):\s*(?:fatal\s+)?(?:error|warning):\s*(.+)$/i);
+    const match = line.match(pattern);
     if (match) push(list, seen, match[1], match[2], match[3]);
   }
   return list;
@@ -107,7 +111,9 @@ export function parseDiagnostics(languageId, stderr) {
       case 'javascript':
         return parseJavaScript(stderr);
       case 'cpp':
-        return parseCpp(stderr);
+        return parseGcc(stderr, 'cpp');
+      case 'c':
+        return parseGcc(stderr, 'c');
       default:
         return [];
     }

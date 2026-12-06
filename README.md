@@ -13,7 +13,7 @@
 ### 学生端
 
 - 使用姓名、学号、考试码进入考场；学号必须为 **12 位**，姓名最多 **12 个字符**，前后端都会校验。
-- 可选语言由机器实际安装情况决定：**Python 3 / Java 21 / JavaScript (Node.js)**，检测到 `g++` 时自动开放 **C++17**。
+- 可选语言由机器实际安装情况决定：**Python 3 / Java 21 / JavaScript (Node.js)**，检测到 `gcc` 时自动开放 **C11**，检测到 `g++` 时自动开放 **C++17**。
 - 支持一场考试 **1–100 道题**；右上角题号按钮单击展开全部题号，每道题、每种语言单独保存草稿。
 - 每道题独立提交、独立锁定；全部题目提交后才算整卷交卷，总分按题目平均分计算，未提交题按 0 分。
 - Monaco 编辑器：语法高亮、行号、错误 marker；编辑器支持亮色 / 暗色主题。
@@ -243,6 +243,7 @@ PORT=4380
 | Python 3 | `python -I -m py_compile main.py` | `python -I main.py` | 系统 `python` 或 `PYTHON_BIN` |
 | Java 21 | `javac -encoding UTF-8 Main.java` | `java -Xmx256m Main` | 类名固定为 `Main` |
 | JavaScript | `node --check main.js` | `node --max-old-space-size=128 main.js` | 使用服务端同一个 Node |
+| C11 | `gcc -std=c11 -O2 main.c -o main` | `./main` 或 `main.exe` | 检测到 `gcc` 才开放 |
 | C++17 | `g++ -std=c++17 -O2 main.cpp -o main` | `./main` 或 `main.exe` | 检测到 `g++` 才开放 |
 
 没有安装的语言不会出现在学生端下拉框中；`/api/health` 会返回每个语言的 `available` 和原因。
@@ -259,6 +260,7 @@ PORT=4380
   - Python：`File "...", line N`、`SyntaxError (...)`；
   - Java：`Main.java:N: error: ...`；
   - JavaScript：`main.js:N`；
+  - C：`main.c:N:C: error: ...`；
   - C++：`main.cpp:N:C: error: ...`。
 
 ---
@@ -387,6 +389,7 @@ node --test
 - Python 正常通过、运行时错误行号；
 - JavaScript 语法错误行号、正常运行；
 - Java 编译、运行、编译错误行号（强制英文编译器输出）；
+- C11 编译、运行与编译错误行号（检测到 gcc 时执行，否则跳过）；
 - C++17 编译与运行（检测到 g++ 时执行，否则跳过）；
 - 空代码拒绝；
 - API 鉴权、加入、运行、提交、隐藏用例脱敏、监考视图、强制交卷、CSV 导出、结束后的短暂交卷宽限；
@@ -408,10 +411,10 @@ fail 0
 
 ## 10. 常见问题
 
-### 学生端看不到 Java / C++？
+### 学生端看不到 Java / C / C++？
 
 - Java：确认 `javac -version` 和 `java -version` 可执行，或设置 `JAVA_HOME`。
-- C++：Windows 需要安装 MinGW / MSYS2，并让 `g++` 进入 PATH。
+- C / C++：Windows 需要安装 MinGW / MSYS2，并让 `gcc`、`g++` 进入 PATH（两者可以来自同一个 MinGW 安装）。
 - 打开 `/api/health` 查看 `available` 和 `reason`。
 
 ### 端口被占用？

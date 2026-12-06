@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { availableLanguageIds, languageList } from './languages.js';
+import { availableLanguageIds, languageList, starterCodes } from './languages.js';
 import { createSeed, proctorKey } from './seed.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -101,6 +101,8 @@ function normalizeLoaded(data) {
   data.proctorKey = safeText(data.proctorKey ?? proctorKey(), 128) || proctorKey();
   data.credentialRequests = Array.isArray(data.credentialRequests) ? data.credentialRequests : [];
   data.starterCodes = data.starterCodes && typeof data.starterCodes === 'object' ? data.starterCodes : {};
+  // 新安装/新支持的语言没有历史模板时补一份，不动已有的
+  data.starterCodes = { ...starterCodes(availableLanguageIds()), ...data.starterCodes };
   data.exam.allowedLanguages = Array.isArray(data.exam.allowedLanguages)
     ? data.exam.allowedLanguages
     : availableLanguageIds();
@@ -755,7 +757,7 @@ export class Store {
           expiresAt: item.expiresAt,
           resolvedAt: item.resolvedAt ?? null,
         })),
-      languages: this.languages(),
+      languages: languageList(),
       serverTime: now(),
     };
   }
