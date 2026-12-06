@@ -1260,8 +1260,8 @@ input[aria-invalid="true"]:focus {
   display: flex;
   align-items: center;
   gap: 22px;
-  min-height: 62px;
-  padding: 10px 20px;
+  min-height: 52px;
+  padding: 7px 18px;
   border-bottom: 1px solid var(--line);
   background: rgba(9, 15, 22, 0.94);
   backdrop-filter: blur(14px);
@@ -1371,10 +1371,10 @@ input[aria-invalid="true"]:focus {
 .exam-grid {
   display: grid;
   grid-template-columns: minmax(310px, 0.82fr) minmax(500px, 1.18fr);
-  gap: 14px;
+  gap: 10px;
   flex: 1;
   min-height: 0;
-  padding: 8px 18px 14px;
+  padding: 6px 14px 10px;
 }
 
 .problem-panel {
@@ -1717,7 +1717,7 @@ input[aria-invalid="true"]:focus {
 .workspace {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   min-height: 0;
 }
@@ -1728,7 +1728,7 @@ input[aria-invalid="true"]:focus {
   justify-content: space-between;
   gap: 10px;
   flex: 0 0 auto;
-  padding: 8px 10px;
+  padding: 5px 9px;
   border: 1px solid var(--line-strong);
   border-radius: 11px;
   background: var(--surface-raised);
@@ -3119,7 +3119,8 @@ input[aria-invalid="true"]:focus {
   }
 
   .workspace {
-    min-height: 620px;
+    height: calc(100vh - 110px);
+    min-height: 520px;
   }
 
   .exam-shell {
@@ -3966,17 +3967,17 @@ input[aria-invalid="true"]:focus {
 }
 
 .editor-wrap {
-  min-height: 300px;
+  min-height: max(340px, 46vh);
 }
 
 .output-panel {
-  flex: 0 0 27%;
-  min-height: 180px;
+  flex: 0 0 20%;
+  min-height: 160px;
 }
 
 .workspace.output-hidden .editor-wrap {
   flex: 1 1 auto;
-  min-height: max(600px, 62vh);
+  min-height: max(560px, 70vh);
 }
 
 .question-picker-wrap {

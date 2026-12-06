@@ -56,9 +56,10 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const [outputTab, setOutputTab] = useState<'run' | 'submit'>('run');
   const [showOutput, setShowOutput] = useState(() => {
     try {
-      return window.localStorage.getItem(RUN_PANEL_KEY) !== '0';
+      // 默认收起运行区，把竖直空间尽量留给代码；运行/提交时会自动展开
+      return window.localStorage.getItem(RUN_PANEL_KEY) === '1';
     } catch {
-      return true;
+      return false;
     }
   });
   const [busy, setBusy] = useState<Busy>(null);
