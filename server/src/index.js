@@ -158,6 +158,15 @@ function proctorAuth(req, res, next) {
   return next();
 }
 
+function accountAuth(req, res, next) {
+  const accountId = req.body?.accountId || req.query.accountId;
+  const token = req.body?.token || req.query.token;
+  const account = store.verifyAccount(accountId, token);
+  if (!account) return res.status(401).json({ error: '登录已失效，请重新登录' });
+  req.account = account;
+  return next();
+}
+
 function scheduleBroadcast(delay = 120) {
   if (broadcastTimer) return;
   broadcastTimer = setTimeout(() => {
@@ -566,6 +575,69 @@ export function createApp() {
           ),
         );
     }
+  });
+
+  // ---------- 周记账号（长期，与考试无关） ----------
+
+  app.post('/api/account/register', (req, res) => {
+    try {
+      const account = store.registerAccount(req.body ?? {});
+      return res.json({
+        accountId: account.id,
+        token: account.token,
+        account: store.accountPublic(account),
+      });
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : '注册失败' });
+    }
+  });
+
+  app.post('/api/account/login', (req, res) => {
+    try {
+      const account = store.loginAccount(req.body ?? {});
+      return res.json({
+        accountId: account.id,
+        token: account.token,
+        account: store.accountPublic(account),
+      });
+    } catch (error) {
+      return res.status(401).json({ error: error instanceof Error ? error.message : '登录失败' });
+    }
+  });
+
+  app.get('/api/account/weekly', accountAuth, (req, res) => {
+    res.json({
+      account: store.accountPublic(req.account),
+      currentWeek: store.currentWeek(),
+      weeks: store.listWeeks(req.account),
+    });
+  });
+
+  app.put('/api/account/weekly', accountAuth, (req, res) => {
+    try {
+      const week = store.upsertWeek(req.account, req.body ?? {});
+      return res.json({
+        ok: true,
+        week,
+        currentWeek: store.currentWeek(),
+        weeks: store.listWeeks(req.account),
+      });
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : '保存失败' });
+    }
+  });
+
+  app.delete('/api/account/weekly/:id', accountAuth, (req, res) => {
+    try {
+      store.deleteWeek(req.account, req.params.id);
+      return res.json({ ok: true, weeks: store.listWeeks(req.account) });
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : '删除失败' });
+    }
+  });
+
+  app.get('/api/proctor/weekly', proctorAuth, (req, res) => {
+    res.json(store.weeklyOverview());
   });
 
   app.post('/api/proctor/student/:id/force-submit', proctorAuth, (req, res) => {

@@ -72,6 +72,7 @@ export default function Landing() {
         <nav>
           <a href="/student">学生端</a>
           <a href="/proctor">监考端</a>
+          <a href="/account">每周记录</a>
           <a href="#references">GitHub 参考</a>
           <a className="nav-gh" href="https://github.com/judge0/judge0" target="_blank" rel="noreferrer">
             GitHub ↗

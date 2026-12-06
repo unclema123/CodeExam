@@ -530,6 +530,15 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
             <strong>{formatClock(remaining)}</strong>
           </div>
           <ThemeToggle compact />
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              window.location.href = '/weekly-admin';
+            }}
+          >
+            周记
+          </button>
           <button type="button" className="text-button" onClick={() => window.confirm('退出监考台？') && onExit()}>
             退出
           </button>

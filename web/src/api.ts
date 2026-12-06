@@ -1,4 +1,6 @@
 import type {
+  AccountAuthResponse,
+  AccountWeeklyView,
   ExamPatch,
   JoinResponse,
   ProctorLoginResponse,
@@ -6,6 +8,8 @@ import type {
   PublicConfig,
   RunResult,
   StudentView,
+  WeeklyAdminView,
+  WeeklySaveResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -145,6 +149,35 @@ export const api = {
     ),
 
   exportUrl: (token: string) => `/api/proctor/export?token=${encodeURIComponent(token)}`,
+
+  accountRegister: (username: string, password: string, displayName: string) =>
+    request<AccountAuthResponse>(
+      '/api/account/register',
+      json({ username, password, displayName }),
+    ),
+
+  accountLogin: (username: string, password: string) =>
+    request<AccountAuthResponse>('/api/account/login', json({ username, password })),
+
+  accountWeekly: (accountId: string, token: string) =>
+    request<AccountWeeklyView>(
+      `/api/account/weekly?accountId=${encodeURIComponent(accountId)}&token=${encodeURIComponent(token)}`,
+    ),
+
+  saveWeek: (accountId: string, token: string, weekKey: string, content: string) =>
+    request<WeeklySaveResponse>('/api/account/weekly', {
+      method: 'PUT',
+      body: JSON.stringify({ accountId, token, weekKey, content }),
+    }),
+
+  deleteWeek: (accountId: string, token: string, weekId: string) =>
+    request<{ ok: true; weeks: WeeklySaveResponse['weeks'] }>(
+      `/api/account/weekly/${encodeURIComponent(weekId)}`,
+      { method: 'DELETE', body: JSON.stringify({ accountId, token }) },
+    ),
+
+  proctorWeekly: (token: string) =>
+    request<WeeklyAdminView>(`/api/proctor/weekly?token=${encodeURIComponent(token)}`),
 
   streamUrl: (role: 'student' | 'proctor', token: string, studentId?: string) => {
     const params = new URLSearchParams({ role, token });

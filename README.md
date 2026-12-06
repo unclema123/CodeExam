@@ -46,6 +46,15 @@
 - 实时事件流：进入、运行、交卷、切屏、失焦、粘贴、复制、退出全屏。
 - 试卷设置：标题、时长、考试码、允许语言，以及 1–100 道题；每题可独立编辑描述、输入/输出格式、数据范围、样例 JSON 和隐藏用例 JSON，支持新增、删除、上移、下移。
 - CSV 导出（带 BOM，Excel 可直接打开）。
+- 周记总览：查看所有已注册账号的每周记录（只读），入口在监考台右上角「周记」。
+
+### 每周记录（个人账号）
+
+- `/account` 注册 / 登录（用户名 + 密码，密码 scrypt 加盐存储），与考试账号互不影响。
+- `/weekly` 每周写一次「这周干了什么」，按自然周（周一起）归档，可回看、编辑、删除历史。
+- 默认只对本人可见：别人的账号看不到你的任何记录；接口按账号 + 令牌校验，跨账号读取返回 401。
+- 管理员端包含在监考端：监考台 →「周记」（`/weekly-admin`）可查看全部账号的记录，只读。
+- 数据存在 `server/data/db.json` 的 `accounts` / `weeks` 字段，不参与判题，也不影响考试数据。
 
 ### 明确不提供
 
@@ -341,6 +350,12 @@ code-exam/
 | POST | `/api/proctor/student/:id/force-submit` | 强制交卷 |
 | POST | `/api/proctor/student/:id/remove` | 剔除考生，禁止重新进入本场 |
 | GET | `/api/proctor/export` | CSV 导出 |
+| GET | `/api/proctor/weekly` | 周记总览：所有账号 + 各自的每周记录（需监考 token） |
+| POST | `/api/account/register` | 注册周记账号（用户名 3–20、密码 ≥6） |
+| POST | `/api/account/login` | 登录周记账号，返回新 token |
+| GET | `/api/account/weekly` | 本人周记列表（需 accountId + token） |
+| PUT | `/api/account/weekly` | 新增/修改某一周的记录，内容为空即删除 |
+| DELETE | `/api/account/weekly/:id` | 删除本人的某条周记 |
 | GET | `/api/stream?role=student\|proctor&token=...` | SSE 实时状态 |
 
 ### 安全边界（务必阅读）
@@ -396,6 +411,7 @@ node --test
 - 多题考试：101 道题被拒绝、题目增删与排序、分题保存代码、分题提交、部分交卷状态、整卷平均分；
 - 监考端剔除考生：立即从列表/统计/导出中移除、学生令牌失效、禁止重新进入、重置后可重新入场；
 - 凭据修改申请的当前口令校验、审批链接校验码、批准后轮换口令并清空监考会话。
+- 周记账号：注册、重名拒绝、错误密码、跨账号读取 401、管理员总览、删除记录。
 
 本机实测结果（Node 24 / Python 3.14 / JDK 21 / Windows）：
 

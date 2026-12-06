@@ -43,6 +43,56 @@ function safeText(value, max = 200) {
   return String(value ?? '').replace(/\u0000/g, '').trim().slice(0, max);
 }
 
+const MAX_ACCOUNTS = 200;
+const MAX_WEEKS_PER_ACCOUNT = 120;
+const MAX_WEEK_CONTENT = 8000;
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(String(password), String(salt), 64).toString('hex');
+}
+
+function sameSecret(left, right) {
+  const a = Buffer.from(String(left ?? ''));
+  const b = Buffer.from(String(right ?? ''));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// 以周一为一周的第一天，返回该周的年、周次、起止日期与展示文案
+function weekRange(key) {
+  const match = /^(\d{4})-W(\d{2})$/.exec(String(key ?? ''));
+  if (!match) return null;
+  const year = Number(match[1]);
+  const week = Number(match[2]);
+  if (!Number.isFinite(year) || week < 1 || week > 53) return null;
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const dayNum = jan4.getUTCDay() || 7;
+  const monday = new Date(jan4);
+  monday.setUTCDate(jan4.getUTCDate() - (dayNum - 1) + (week - 1) * 7);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  const md = (date) =>
+    `${String(date.getUTCMonth() + 1).padStart(2, '0')}/${String(date.getUTCDate()).padStart(2, '0')}`;
+  return {
+    key: String(key),
+    year,
+    week,
+    start: monday.toISOString().slice(0, 10),
+    end: sunday.toISOString().slice(0, 10),
+    label: `${year} 年第 ${week} 周 · ${md(monday)}–${md(sunday)}`,
+  };
+}
+
+function currentWeekKey(date = new Date()) {
+  const base = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = base.getUTCDay() || 7;
+  const thursday = new Date(base);
+  thursday.setUTCDate(base.getUTCDate() + 4 - dayNum);
+  const year = thursday.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(year, 0, 1));
+  const week = Math.ceil(((thursday - yearStart) / 86400000 + 1) / 7);
+  return `${year}-W${String(week).padStart(2, '0')}`;
+}
+
 function normalizeTestList(value, prefix) {
   if (!Array.isArray(value)) throw new Error(`${prefix}必须是数组`);
   if (value.length > 20) throw new Error(`${prefix}最多 20 条`);
@@ -95,6 +145,8 @@ function normalizeQuestions(value) {
 function normalizeLoaded(data) {
   if (!data || typeof data !== 'object' || !data.exam) return createSeed();
   data.students = Array.isArray(data.students) ? data.students : [];
+  data.accounts = Array.isArray(data.accounts) ? data.accounts : [];
+  data.weeks = Array.isArray(data.weeks) ? data.weeks.filter((item) => item && weekRange(item.weekKey)) : [];
   data.events = Array.isArray(data.events) ? data.events : [];
   data.submissions = Array.isArray(data.submissions) ? data.submissions : [];
   data.proctorTokens = Array.isArray(data.proctorTokens) ? data.proctorTokens : [];
@@ -150,6 +202,8 @@ export class Store {
     this.filePath = filePath;
     this.saveTimer = null;
     this.data = this.#load();
+    if (!Array.isArray(this.data.accounts)) this.data.accounts = [];
+    if (!Array.isArray(this.data.weeks)) this.data.weeks = [];
   }
 
   #load() {
@@ -238,6 +292,155 @@ export class Store {
     return Object.fromEntries(
       Object.entries(this.data.starterCodes).filter(([id]) => allowed.has(id)),
     );
+  }
+
+  // ---------- 周记账号（长期账号，与考试无关） ----------
+
+  registerAccount(input = {}) {
+    const username = String(input.username ?? '').trim();
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
+      throw new Error('用户名需为 3–20 位字母、数字或下划线');
+    }
+    const password = String(input.password ?? '');
+    if (password.length < 6 || password.length > 64) {
+      throw new Error('密码需为 6–64 位');
+    }
+    const lower = username.toLowerCase();
+    if (this.data.accounts.some((item) => String(item.username).toLowerCase() === lower)) {
+      throw new Error('该用户名已被注册');
+    }
+    if (this.data.accounts.length >= MAX_ACCOUNTS) {
+      throw new Error(`账号数量已达上限（${MAX_ACCOUNTS}）`);
+    }
+    const salt = crypto.randomBytes(16).toString('hex');
+    const account = {
+      id: crypto.randomUUID(),
+      username,
+      displayName: safeText(input.displayName, 12) || username,
+      salt,
+      passwordHash: hashPassword(password, salt),
+      token: randomToken(),
+      createdAt: now(),
+      lastLoginAt: now(),
+    };
+    this.data.accounts.push(account);
+    this.saveSoon();
+    return account;
+  }
+
+  loginAccount(input = {}) {
+    const username = String(input.username ?? '').trim().toLowerCase();
+    const password = String(input.password ?? '');
+    const account = this.data.accounts.find(
+      (item) => String(item.username).toLowerCase() === username,
+    );
+    if (!account || !sameSecret(account.passwordHash, hashPassword(password, account.salt))) {
+      throw new Error('用户名或密码不正确');
+    }
+    account.token = randomToken();
+    account.lastLoginAt = now();
+    this.saveSoon();
+    return account;
+  }
+
+  verifyAccount(accountId, token) {
+    if (!accountId || !token) return null;
+    const account = this.data.accounts.find((item) => item.id === accountId);
+    if (!account || !account.token) return null;
+    return sameSecret(account.token, token) ? account : null;
+  }
+
+  accountPublic(account) {
+    return {
+      id: account.id,
+      username: account.username,
+      displayName: account.displayName,
+      createdAt: account.createdAt,
+      lastLoginAt: account.lastLoginAt,
+    };
+  }
+
+  listWeeks(account) {
+    return this.data.weeks
+      .filter((item) => item.accountId === account.id)
+      .map((item) => {
+        const range = weekRange(item.weekKey);
+        return {
+          id: item.id,
+          weekKey: item.weekKey,
+          label: range ? range.label : item.weekKey,
+          start: range ? range.start : '',
+          end: range ? range.end : '',
+          content: item.content,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        };
+      })
+      .sort((a, b) => (a.weekKey < b.weekKey ? 1 : -1));
+  }
+
+  upsertWeek(account, input = {}) {
+    const weekKey = String(input.weekKey ?? '').trim() || currentWeekKey();
+    if (!weekRange(weekKey)) throw new Error('周次格式应为 2026-W49');
+    const content = String(input.content ?? '').replace(/\u0000/g, '').slice(0, MAX_WEEK_CONTENT);
+    const existing = this.data.weeks.find(
+      (item) => item.accountId === account.id && item.weekKey === weekKey,
+    );
+    if (!content.trim()) {
+      if (existing) {
+        this.data.weeks = this.data.weeks.filter((item) => item.id !== existing.id);
+        this.saveSoon();
+      }
+      return null;
+    }
+    if (existing) {
+      existing.content = content;
+      existing.updatedAt = now();
+      this.saveSoon();
+      return existing;
+    }
+    const record = {
+      id: crypto.randomUUID(),
+      accountId: account.id,
+      weekKey,
+      content,
+      createdAt: now(),
+      updatedAt: now(),
+    };
+    this.data.weeks.push(record);
+    const mine = this.data.weeks
+      .filter((item) => item.accountId === account.id)
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+    while (mine.length > MAX_WEEKS_PER_ACCOUNT) {
+      const drop = mine.shift();
+      this.data.weeks = this.data.weeks.filter((item) => item.id !== drop.id);
+    }
+    this.saveSoon();
+    return this.listWeeks(account).find((item) => item.id === record.id) ?? record;
+  }
+
+  deleteWeek(account, weekId) {
+    const record = this.data.weeks.find(
+      (item) => item.id === weekId && item.accountId === account.id,
+    );
+    if (!record) throw new Error('记录不存在');
+    this.data.weeks = this.data.weeks.filter((item) => item.id !== weekId);
+    this.saveSoon();
+  }
+
+  currentWeek() {
+    return currentWeekKey();
+  }
+
+  weeklyOverview() {
+    return {
+      currentWeek: currentWeekKey(),      accounts: [...this.data.accounts]
+        .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))
+        .map((account) => ({
+          ...this.accountPublic(account),
+          weeks: this.listWeeks(account),
+        })),
+    };
   }
 
   verifyStudent(studentId, token) {

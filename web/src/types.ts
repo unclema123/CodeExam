@@ -183,3 +183,52 @@ export interface ExamPatch {
   allowedLanguages?: string[];
   questions?: Question[];
 }
+// ---------- 周记账号 ----------
+
+export interface AccountPublic {
+  id: string;
+  username: string;
+  displayName: string;
+  createdAt: number;
+  lastLoginAt: number;
+}
+
+export interface AccountSession {
+  accountId: string;
+  token: string;
+}
+
+export interface AccountAuthResponse {
+  accountId: string;
+  token: string;
+  account: AccountPublic;
+}
+
+export interface WeekEntry {
+  id: string;
+  weekKey: string;
+  label: string;
+  start: string;
+  end: string;
+  content: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AccountWeeklyView {
+  account: AccountPublic;
+  currentWeek: string;
+  weeks: WeekEntry[];
+}
+
+export interface WeeklySaveResponse {
+  ok: true;
+  week: WeekEntry | null;
+  currentWeek: string;
+  weeks: WeekEntry[];
+}
+
+export interface WeeklyAdminView {
+  currentWeek: string;
+  accounts: Array<AccountPublic & { weeks: WeekEntry[] }>;
+}
