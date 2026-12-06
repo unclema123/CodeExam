@@ -4706,3 +4706,23 @@ a.role-card {
   color: var(--muted);
   font-size: 12px;
 }
+
+.weekly-entry-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.weekly-entry-actions .button {
+  flex: 1;
+}
+
+.weekly-entry-actions .button.primary {
+  background: var(--green-soft);
+  border: 1px solid rgba(66, 224, 155, 0.45);
+  color: var(--green);
+  box-shadow: none;
+}
+
+.weekly-entry-actions .button.primary:hover {
+  background: rgba(66, 224, 155, 0.18);
+}

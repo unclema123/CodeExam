@@ -8,14 +8,12 @@ interface StudentEntryProps {
   onJoined: (data: JoinResponse) => void;
   accountSession?: AccountSession | null;
   onOpenWeekly?: () => void;
-  onNeedAccount?: () => void;
 }
 
 export default function StudentEntry({
   onJoined,
   accountSession = null,
   onOpenWeekly,
-  onNeedAccount,
 }: StudentEntryProps) {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [configError, setConfigError] = useState('');
@@ -237,9 +235,14 @@ export default function StudentEntry({
                 ) : (
                   <>
                     <p>个人账号，每周记一次进展；只有你和监考端能看。</p>
-                    <button type="button" className="button ghost full" onClick={onNeedAccount}>
-                      登录 / 注册 →
-                    </button>
+                    <div className="weekly-entry-actions">
+                      <a className="button ghost" href="/account">
+                        登录
+                      </a>
+                      <a className="button primary" href="/account?mode=register">
+                        注册
+                      </a>
+                    </div>
                   </>
                 )}
               </div>

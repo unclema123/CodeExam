@@ -145,7 +145,6 @@ export default function App() {
         onJoined={handleStudentJoined}
         accountSession={accountSession}
         onOpenWeekly={() => navigate('weekly')}
-        onNeedAccount={() => navigate('account')}
       />
     );
   }

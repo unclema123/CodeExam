@@ -7,8 +7,14 @@ interface AccountPageProps {
   onBack: () => void;
 }
 
+function initialMode(): 'login' | 'register' {
+  const search = window.location.search.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  return search.includes('register') || hash.includes('register') ? 'register' : 'login';
+}
+
 export default function AccountPage({ onAuthed, onBack }: AccountPageProps) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
