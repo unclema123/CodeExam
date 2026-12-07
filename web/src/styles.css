@@ -4781,3 +4781,43 @@ a.role-card {
   font-family: var(--mono);
   font-size: 9.5px;
 }
+
+/* ---------- 填空题作答区 ---------- */
+
+.blank-wrap {
+  flex: 1;
+  min-height: 240px;
+  padding: 18px 20px;
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--surface-raised);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.blank-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.blank-label {
+  flex: 0 0 84px;
+  color: var(--dim);
+  font-size: 11.5px;
+  text-align: right;
+}
+
+.blank-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.blank-foot {
+  margin-top: 12px;
+  color: var(--dim);
+  font-size: 10.5px;
+}

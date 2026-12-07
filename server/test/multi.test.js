@@ -156,7 +156,10 @@ test('multi-question exam: authoring limit, switching, separate submissions, agg
     language: 'python',
     code: sumSolution,
   });
-  assert.equal(repeat.response.status, 409);
+  // 允许重复提交：第二次仍然 200，并记一次尝试
+  assert.equal(repeat.response.status, 200);
+  assert.equal(repeat.json.result.attempts, 2);
+  assert.equal(repeat.json.state.student.score, 50);
 
   const secondRun = await call('POST', '/api/student/run', {
     studentId,

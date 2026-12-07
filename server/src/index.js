@@ -7,6 +7,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { store } from './store.js';
 import { runCode } from './runner.js';
+import { judgeBlanks } from './runner.js';
 import { languageList } from './languages.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -360,14 +361,14 @@ export function createApp() {
     studentAuth,
     asyncRoute(async (req, res) => {
       if (!examAcceptsWork('submit')) return res.status(409).json({ error: '考试已经结束' });
-      if (req.student.status === 'submitted' || req.student.status === 'forced') {
+      if (req.student.status === 'forced') {
         return res.status(409).json({ error: '已经交卷' });
       }
       const questionId = String(req.body?.questionId ?? store.exam.questions[0]?.id ?? '');
       const question = store.findQuestion(questionId);
       if (!question) return res.status(400).json({ error: '题目不存在' });
-      if (req.student.results?.[question.id]) {
-        return res.status(409).json({ error: '本题已提交，不能重复提交' });
+      if (question.type === 'blank') {
+        return res.status(400).json({ error: '这是填空题，请提交填空答案' });
       }
       if (runningStudents.has(req.student.id)) {
         return res.status(429).json({ error: '代码还在运行，请稍候' });
@@ -389,12 +390,53 @@ export function createApp() {
         store.recordSubmission(req.student, { questionId, language, code, result });
         scheduleBroadcast(0);
         return res.json({
-          result: store.sanitizeResult(result, false),
+          result: store.sanitizeResult(req.student.results[questionId] ?? result, false),
           state: store.studentView(req.student.id),
         });
       } finally {
         runningStudents.delete(req.student.id);
       }
+    }),
+  );
+
+  app.post(
+    '/api/student/answer',
+    studentAuth,
+    asyncRoute(async (req, res) => {
+      if (!examAcceptsWork('submit')) return res.status(409).json({ error: '考试已经结束' });
+      if (req.student.status === 'forced') {
+        return res.status(409).json({ error: '已经交卷' });
+      }
+      const questionId = String(req.body?.questionId ?? '');
+      const question = store.findQuestion(questionId);
+      if (!question) return res.status(400).json({ error: '题目不存在' });
+      if (question.type !== 'blank') {
+        return res.status(400).json({ error: '这是编程题，请提交代码' });
+      }
+      const answers = Array.isArray(req.body?.answers)
+        ? req.body.answers.slice(0, 20).map((item) => String(item ?? '').slice(0, 500))
+        : [];
+      try {
+        store.saveCode(req.student, {
+          questionId,
+          language: 'blank',
+          code: JSON.stringify(answers),
+        });
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+      const result = judgeBlanks(question.blanks, answers);
+      store.recordSubmission(req.student, {
+        questionId,
+        language: 'blank',
+        code: JSON.stringify(answers),
+        result,
+      });
+      scheduleBroadcast(0);
+      return res.json({
+        result: store.sanitizeResult(req.student.results[questionId] ?? result, false),
+        state: store.studentView(req.student.id),
+      });
     }),
   );
 

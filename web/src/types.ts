@@ -26,6 +26,14 @@ export interface TestCase {
 /** 判定方式：严格 / 忽略大小写 / 忽略所有空白 / 浮点容差 */
 export type CompareMode = 'strict' | 'ignoreCase' | 'ignoreSpaces' | 'float';
 
+/** 判断题/填空题的一个空 */
+export interface BlankItem {
+  id?: string;
+  label?: string;
+  answer?: string;
+  compare?: CompareMode;
+}
+
 export interface FirstDiff {
   line: number;
   column: number;
@@ -37,12 +45,14 @@ export interface FirstDiff {
 
 export interface Question {
   id: string;
+  type?: 'code' | 'blank';
   title: string;
   statement: string;
   inputFormat: string;
   outputFormat: string;
   constraints: string;
   compare?: CompareMode;
+  blanks?: BlankItem[];
   sampleTests: TestCase[];
   hiddenTests?: TestCase[];
 }
@@ -97,6 +107,10 @@ export interface RunResult {
   durationMs: number;
   diagnostics: Diagnostic[];
   tests: RunTest[];
+  attempts?: number;
+  bestScore?: number;
+  lastScore?: number;
+  lastSubmittedAt?: number;
   stdout?: string;
   stderr?: string;
   message?: string;

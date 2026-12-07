@@ -413,6 +413,44 @@ export async function runCode(languageId, code, tests, options = {}) {
   }
 }
 
+/**
+ * 填空题判分：逐个空比对，返回与编程题一致的结果结构。
+ * 答案不下发学生端（tests 标记 hidden），只给通过情况。
+ */
+export function judgeBlanks(blanks, answers) {
+  const list = Array.isArray(blanks) ? blanks : [];
+  const given = Array.isArray(answers) ? answers : [];
+  const tests = list.map((blank, index) => {
+    const actual = String(given[index] ?? '');
+    const verdict = compareOutputs(actual, blank.answer, blank.compare || 'ignoreCase');
+    return {
+      name: blank.label || `第 ${index + 1} 空`,
+      hidden: true,
+      passed: verdict.equal,
+      status: verdict.equal ? 'passed' : 'wrong_answer',
+      durationMs: 0,
+      expected: verdict.expected,
+      actual: verdict.actual,
+      compare: verdict.mode,
+    };
+  });
+  const passedCount = tests.filter((item) => item.passed).length;
+  const totalCount = tests.length;
+  return {
+    phase: 'done',
+    passed: totalCount > 0 && passedCount === totalCount,
+    passedCount,
+    totalCount,
+    score: totalCount ? Math.round((passedCount / totalCount) * 100) : 0,
+    durationMs: 0,
+    diagnostics: [],
+    tests,
+    stdout: '',
+    stderr: '',
+    message: totalCount === 0 ? '本题没有设置空' : passedCount === totalCount ? '全部正确' : `${totalCount - passedCount} 个空不对`,
+  };
+}
+
 export const runnerLimits = {
   runTimeoutMs: RUN_TIMEOUT_MS,
   compileTimeoutMs: COMPILE_TIMEOUT_MS,

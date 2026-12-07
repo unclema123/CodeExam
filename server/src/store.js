@@ -129,8 +129,27 @@ function normalizeQuestions(value) {
       `第 ${index + 1} 题隐藏用例`,
     ).map((test) => ({ ...test, hidden: true }));
 
+    const rawType = item?.type === 'blank' ? 'blank' : 'code';
+    const blanks = rawType === 'blank'
+      ? (Array.isArray(item?.blanks) ? item.blanks : [])
+          .slice(0, 20)
+          .map((blank, blankIndex) => ({
+            id: `b${blankIndex + 1}`,
+            label: safeText(blank?.label, 60) || `第 ${blankIndex + 1} 空`,
+            answer: safeText(blank?.answer, 500),
+            compare: ['strict', 'ignoreCase', 'ignoreSpaces', 'float'].includes(blank?.compare)
+              ? blank.compare
+              : 'ignoreCase',
+          }))
+          .filter((blank) => blank.answer !== '')
+      : [];
+    if (rawType === 'blank' && !blanks.length) {
+      throw new Error(`第 ${index + 1} 题是填空题，至少要有一个空的答案`);
+    }
+
     return {
       id,
+      type: rawType,
       title: safeText(item?.title, 120) || `第 ${index + 1} 题`,
       statement: String(item?.statement ?? '').slice(0, 50_000),
       inputFormat: String(item?.inputFormat ?? '').slice(0, 10_000),
@@ -139,6 +158,7 @@ function normalizeQuestions(value) {
       compare: ['strict', 'ignoreCase', 'ignoreSpaces', 'float'].includes(item?.compare)
         ? item.compare
         : 'strict',
+      blanks,
       sampleTests,
       hiddenTests,
     };
@@ -273,6 +293,10 @@ export class Store {
     exam.questions = exam.questions.map((question) => {
       const copy = { ...question };
       delete copy.hiddenTests;
+      // 填空题的答案不能下发到学生端
+      if (Array.isArray(copy.blanks)) {
+        copy.blanks = copy.blanks.map(({ id, label, compare }) => ({ id, label, compare }));
+      }
       return copy;
     });
     delete exam.problem;
@@ -643,16 +667,17 @@ export class Store {
       throw new Error('考试已结束');
     }
     if (student.status === 'removed') throw new Error('该考生已被剔除');
-    if (student.status === 'submitted' || student.status === 'forced') throw new Error('已交卷，不能继续修改');
+    if (student.status === 'forced') throw new Error('已交卷，不能继续修改');
     const question = this.findQuestion(questionId);
     if (!question) throw new Error('题目不存在');
-    if (student.results?.[question.id]) throw new Error('本题已提交，不能继续修改');
-    if (!this.data.exam.allowedLanguages.includes(language)) throw new Error('本场考试不允许该语言');
-    if (!availableLanguageIds().includes(language)) throw new Error('该语言在本机不可用');
+    if (language !== 'blank') {
+      if (!this.data.exam.allowedLanguages.includes(language)) throw new Error('本场考试不允许该语言');
+      if (!availableLanguageIds().includes(language)) throw new Error('该语言在本机不可用');
+    }
     if (String(code ?? '').length > MAX_CODE_LENGTH) throw new Error('代码过长');
     if (!student.codes[question.id]) student.codes[question.id] = {};
     student.codes[question.id][language] = String(code ?? '');
-    student.language = language;
+    if (language !== 'blank') student.language = language;
     student.lastSeen = now();
     if (student.status === 'joined') student.status = 'coding';
     this.saveSoon();
@@ -689,8 +714,26 @@ export class Store {
     const question = this.findQuestion(questionId);
     if (!question) throw new Error('题目不存在');
     if (!student.results) student.results = {};
-    if (student.results[question.id]) throw new Error('本题已提交，不能重复提交');
-    student.results[question.id] = result;
+    const previous = student.results[question.id];
+    const attempts = (previous?.attempts ?? 0) + 1;
+    const bestScore = Math.max(previous?.bestScore ?? previous?.score ?? 0, Number(result.score) || 0);
+    // 允许多次提交：记录尝试次数，成绩取历次最高
+    if (previous && (previous.bestScore ?? previous.score) > (Number(result.score) || 0)) {
+      student.results[question.id] = {
+        ...previous,
+        attempts,
+        lastScore: Number(result.score) || 0,
+        lastSubmittedAt: now(),
+      };
+    } else {
+      student.results[question.id] = {
+        ...result,
+        attempts,
+        bestScore,
+        lastScore: Number(result.score) || 0,
+        lastSubmittedAt: now(),
+      };
+    }
     student.score = this.scoreStudent(student);
     const answered = this.answeredCount(student);
     student.status = answered >= this.questionCount() ? 'submitted' : 'partial';
@@ -714,7 +757,8 @@ export class Store {
     this.addEvent(
       student,
       'submit',
-      `第 ${this.data.exam.questions.indexOf(question) + 1} 题交卷，得分 ${result.score}`,
+      `第 ${this.data.exam.questions.indexOf(question) + 1} 题交卷，得分 ${result.score}` +
+        (attempts > 1 ? `（第 ${attempts} 次提交）` : ''),
     );
     this.saveSoon();
   }

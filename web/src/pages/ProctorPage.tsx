@@ -4,7 +4,7 @@ import CodeEditor from '../components/CodeEditor';
 import ResultPanel from '../components/ResultPanel';
 import ThemeToggle from '../components/ThemeToggle';
 import WeeklyAdminPanel from '../components/WeeklyAdminPanel';
-import type { CompareMode, ExamPatch, ProctorStudent, ProctorView } from '../types';
+import type { BlankItem, CompareMode, ExamPatch, ProctorStudent, ProctorView } from '../types';
 import {
   classNames,
   eventText,
@@ -28,12 +28,14 @@ type DetailTab = 'code' | 'result' | 'events';
 
 interface QuestionDraft {
   id: string;
+  type: 'code' | 'blank';
   title: string;
   statement: string;
   inputFormat: string;
   outputFormat: string;
   constraints: string;
   compare: CompareMode;
+  blanksText: string;
   sampleTestsText: string;
   hiddenTestsText: string;
 }
@@ -52,12 +54,14 @@ const MAX_QUESTIONS = 100;
 function blankQuestion(index: number): QuestionDraft {
   return {
     id: `q-${Date.now().toString(36)}-${index + 1}`,
+    type: 'code',
     title: `第 ${index + 1} 题`,
     statement: '',
     inputFormat: '',
     outputFormat: '',
     constraints: '',
     compare: 'strict',
+    blanksText: '',
     sampleTestsText: '[]',
     hiddenTestsText: '[]',
   };
@@ -65,23 +69,27 @@ function blankQuestion(index: number): QuestionDraft {
 
 function questionToDraft(question: {
   id: string;
+  type?: 'code' | 'blank';
   title: string;
   statement: string;
   inputFormat: string;
   outputFormat: string;
   constraints: string;
   compare?: CompareMode;
+  blanks?: BlankItem[];
   sampleTests: Array<{ name: string; input: string; output: string }>;
   hiddenTests?: Array<{ name: string; input: string; output: string }>;
 }): QuestionDraft {
   return {
     id: question.id,
+    type: question.type === 'blank' ? 'blank' : 'code',
     title: question.title,
     statement: question.statement,
     inputFormat: question.inputFormat,
     outputFormat: question.outputFormat,
     constraints: question.constraints,
     compare: question.compare ?? 'strict',
+    blanksText: (question.blanks ?? []).map((blank) => blank.answer ?? '').join('\n'),
     sampleTestsText: JSON.stringify(question.sampleTests ?? [], null, 2),
     hiddenTestsText: JSON.stringify(question.hiddenTests ?? [], null, 2),
   };
@@ -312,12 +320,23 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
         if (!question.title.trim()) throw new Error(`第 ${index + 1} 题标题不能为空`);
         return {
           id: question.id,
+          type: question.type,
           title: question.title.trim(),
           statement: question.statement,
           inputFormat: question.inputFormat,
           outputFormat: question.outputFormat,
           constraints: question.constraints,
           compare: question.compare,
+          blanks: question.blanksText
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map((answer, blankIndex) => ({
+              id: `b${blankIndex + 1}`,
+              label: `第 ${blankIndex + 1} 空`,
+              answer,
+              compare: question.compare,
+            })),
           sampleTests: parseTests(question.sampleTestsText, `第 ${index + 1} 题样例`),
           hiddenTests: parseTests(question.hiddenTestsText, `第 ${index + 1} 题隐藏用例`),
         };
@@ -1248,6 +1267,19 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
                     />
                   </label>
                   <label>
+                    题型
+                    <select
+                      value={activeQuestionDraft.type}
+                      onChange={(event) =>
+                        updateActiveQuestion({ type: event.target.value as 'code' | 'blank' })
+                      }
+                      disabled={exam.status === 'running'}
+                    >
+                      <option value="code">编程题（运行代码判分）</option>
+                      <option value="blank">填空题（比对文字答案）</option>
+                    </select>
+                  </label>
+                  <label>
                     题目描述
                     <textarea
                       rows={5}
@@ -1306,6 +1338,24 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
                       <option value="float">浮点数容差 1e-6</option>
                     </select>
                   </label>
+                  {activeQuestionDraft.type === 'blank' && (
+                    <label>
+                      每空答案（一行一个空，按顺序）
+                      <textarea
+                        rows={5}
+                        className="mono-input"
+                        value={activeQuestionDraft.blanksText}
+                        onChange={(event) =>
+                          updateActiveQuestion({ blanksText: event.target.value })
+                        }
+                        placeholder={'第 1 空的答案\n第 2 空的答案'}
+                        disabled={exam.status === 'running'}
+                      />
+                      <span className="field-hint">
+                        学生看到「第 1 空」「第 2 空」，答案按上面的判定方式比对；一行一个，空行忽略。
+                      </span>
+                    </label>
+                  )}
                 </div>
               )}
 

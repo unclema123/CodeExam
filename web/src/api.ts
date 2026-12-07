@@ -100,6 +100,12 @@ export const api = {
       json({ studentId, token, questionId, language, code }),
     ),
 
+  submitAnswers: (studentId: string, token: string, questionId: string, answers: string[]) =>
+    request<{ result: RunResult; state: StudentView }>(
+      '/api/student/answer',
+      json({ studentId, token, questionId, answers }),
+    ),
+
   proctorLogin: (key: string) =>
     request<ProctorLoginResponse>('/api/proctor/login', json({ key })),
 

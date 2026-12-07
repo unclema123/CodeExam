@@ -52,6 +52,8 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const [questionId, setQuestionId] = useState('');
   const [languageId, setLanguageId] = useState('');
   const [code, setCode] = useState('');
+  const [blankAnswers, setBlankAnswers] = useState<string[]>([]);
+  const blankAnswersRef = useRef<string[]>([]);
   const [runResults, setRunResults] = useState<Record<string, RunResult>>({});
   const [outputTab, setOutputTab] = useState<'run' | 'submit'>('run');
   const [showOutput, setShowOutput] = useState(() => {
@@ -114,6 +116,17 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     return result;
   }, []);
 
+  const blankFor = (source: StudentView, targetQuestionId: string): string[] => {
+    const raw = source.student.codes?.[targetQuestionId]?.blank;
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map((item: unknown) => String(item ?? '')) : [];
+    } catch {
+      return [];
+    }
+  };
+
   const applyView = useCallback(
     (next: StudentView, force = false) => {
       setView(next);
@@ -147,6 +160,9 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
         skipNextSave.current = true;
         setLanguageId(preferred);
         setCode(initialCode);
+        const initialBlanks = blankFor(next, nextQuestionId);
+        blankAnswersRef.current = initialBlanks;
+        setBlankAnswers(initialBlanks);
         setOutputTab(next.student.results?.[nextQuestionId] ? 'submit' : 'run');
         return;
       }
@@ -268,6 +284,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const questionSubmitted = Boolean(
     activeQuestion && view?.student.submittedQuestionIds?.includes(activeQuestion.id),
   );
+  const isBlank = activeQuestion?.type === 'blank';
   const isFinal = Boolean(
     view &&
       (['submitted', 'forced', 'absent'].includes(view.student.status) ||
@@ -276,7 +293,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
 
   useEffect(() => {
     if (!view || !questionId || !languageId || !initialized.current) return;
-    if (isFinal || questionSubmitted) return;
+    if (isFinal) return;
     if (skipNextSave.current) {
       skipNextSave.current = false;
       return;
@@ -302,7 +319,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
 
   useEffect(() => {
     const saveNow = () => {
-      if (!initialized.current || isFinal || questionSubmitted) return;
+      if (!initialized.current || isFinal) return;
       const payload = JSON.stringify({
         studentId: session.studentId,
         token: session.token,
@@ -414,7 +431,6 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
       activeQuestion &&
       view.exam.status === 'running' &&
       !isFinal &&
-      !questionSubmitted &&
       remaining !== 0,
   );
   const availableLanguages = view?.languages.filter((language) => language.available) ?? [];
@@ -490,7 +506,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     if (previousQuestionId && previousLanguage) {
       codesRef.current[previousQuestionId] ??= {};
       codesRef.current[previousQuestionId][previousLanguage] = previousCode;
-      if (!isFinal && !current.student.submittedQuestionIds?.includes(previousQuestionId)) {
+      if (!isFinal) {
         void api
           .saveCode(
             session.studentId,
@@ -519,6 +535,9 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     setQuestionId(nextQuestionId);
     setLanguageId(nextLanguage);
     setCode(nextCode);
+    const nextBlanks = blankFor(current, nextQuestionId);
+    blankAnswersRef.current = nextBlanks;
+    setBlankAnswers(nextBlanks);
     setOutputTab(current.student.results?.[nextQuestionId] ? 'submit' : 'run');
   };
 
@@ -551,21 +570,33 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
     if (!current || busyRef.current || !canWork) return;
     const currentQuestionId = questionRef.current;
     const currentQuestion = current.exam.questions.find((question) => question.id === currentQuestionId);
+    const blank = currentQuestion?.type === 'blank';
+    const attempt = current.student.results?.[currentQuestionId]?.attempts ?? 0;
     const confirmed = window.confirm(
-      `提交「${currentQuestion?.title ?? '本题'}」后将锁定本题代码，不能再修改或重新提交。确定提交本题吗？`,
+      blank
+        ? `提交「${currentQuestion?.title ?? '本题'}」的填空答案？可以多次提交，成绩取最高一次。`
+        : `提交「${currentQuestion?.title ?? '本题'}」？可以多次提交，成绩取最高一次。` +
+            (attempt ? `（已提交 ${attempt} 次）` : ''),
     );
     if (!confirmed) return;
     busyRef.current = 'submit';
     setBusy('submit');
     setError('');
     try {
-      const response = await api.submit(
-        session.studentId,
-        session.token,
-        currentQuestionId,
-        languageRef.current,
-        codeRef.current,
-      );
+      const response = blank
+        ? await api.submitAnswers(
+            session.studentId,
+            session.token,
+            currentQuestionId,
+            blankAnswersRef.current,
+          )
+        : await api.submit(
+            session.studentId,
+            session.token,
+            currentQuestionId,
+            languageRef.current,
+            codeRef.current,
+          );
       applyView(response.state);
       setRunResults((previous) => ({ ...previous, [currentQuestionId]: response.result }));
       setOutputTab('submit');
@@ -574,8 +605,8 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
       const total = response.state.student.questionCount;
       showNotice(
         answered >= total
-          ? '全部题目已提交，代码已锁定'
-          : `第 ${current.exam.questions.findIndex((question) => question.id === currentQuestionId) + 1} 题已提交，可继续作答其他题目`,
+          ? `全部题目已提交，总分 ${response.state.student.score ?? 0}；仍可返回修改并重新提交`
+          : `第 ${current.exam.questions.findIndex((question) => question.id === currentQuestionId) + 1} 题已提交（可重新提交），可继续作答其他题目`,
       );
     } catch (caught) {
       handleError(caught);
@@ -613,7 +644,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   };
 
   const handleReset = () => {
-    if (!view || isFinal || questionSubmitted) return;
+    if (!view || isFinal) return;
     const confirmed = window.confirm('恢复当前语言模板？你写的代码会被覆盖。');
     if (!confirmed) return;
     const starter = view.starterCode[languageRef.current] ?? '';
@@ -979,7 +1010,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
                 <select
                   value={languageId}
                   onChange={(event) => handleLanguageChange(event.target.value)}
-                  disabled={isFinal || questionSubmitted}
+                  disabled={isFinal || isBlank}
                 >
                   {availableLanguages.map((language) => (
                     <option value={language.id} key={language.id}>
@@ -992,7 +1023,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
                 type="button"
                 className="button ghost small"
                 onClick={handleReset}
-                disabled={isFinal || questionSubmitted}
+                disabled={isFinal || isBlank}
               >
                 恢复模板
               </button>
@@ -1018,7 +1049,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
                 type="button"
                 className="button secondary small"
                 onClick={() => void handleRun()}
-                disabled={!canWork || busy !== null}
+                disabled={!canWork || busy !== null || isBlank}
               >
                 {busy === 'run' ? <span className="button-spinner" /> : '▶'} 运行样例
               </button>
@@ -1028,16 +1059,44 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
                 onClick={() => void handleSubmit()}
                 disabled={!canWork || busy !== null}
               >
-                {busy === 'submit' ? <span className="button-spinner" /> : '⇧'} 提交本题
+                {busy === 'submit' ? <span className="button-spinner" /> : '⇧'}{' '}
+                {isBlank ? '提交答案' : questionSubmitted ? '重新提交' : '提交本题'}
               </button>
             </div>
           </div>
 
+          {isBlank ? (
+            <div className="blank-wrap">
+              {(activeQuestion.blanks ?? []).map((blank, index) => (
+                <label className="blank-row" key={blank.id ?? index}>
+                  <span className="blank-label">{blank.label ?? `第 ${index + 1} 空`}</span>
+                  <input
+                    value={blankAnswers[index] ?? ''}
+                    onChange={(event) => {
+                      const next = [...blankAnswers];
+                      next[index] = event.target.value;
+                      blankAnswersRef.current = next;
+                      setBlankAnswers(next);
+                    }}
+                    disabled={isFinal}
+                    placeholder="填写这一空的答案"
+                    autoComplete="off"
+                  />
+                </label>
+              ))}
+              {(activeQuestion.blanks ?? []).length === 0 && (
+                <p className="muted">本题还没有设置空，请联系监考老师。</p>
+              )}
+              <div className="blank-foot">
+                共 {activeQuestion.blanks?.length ?? 0} 空 · 可以多次提交，成绩取最高一次
+              </div>
+            </div>
+          ) : (
           <div className="editor-wrap">
             <CodeEditor
               value={code}
               language={monacoLanguage}
-              readOnly={isFinal || questionSubmitted}
+              readOnly={isFinal}
               diagnostics={activeResult?.diagnostics ?? []}
               path={`student-${view.student.id}-${activeQuestion.id}`}
               onEditorReady={(editor) => {
@@ -1054,15 +1113,16 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
             {(isFinal || questionSubmitted) && (
               <div className="editor-lock">
                 <span>
-                  {questionSubmitted
-                    ? '本题已提交，代码已锁定'
-                    : view.exam.status === 'waiting'
+                  {isFinal
+                    ? view.exam.status === 'waiting'
                       ? '开考后可运行与提交'
-                      : '代码已锁定'}
+                      : '考试已结束，代码已锁定'
+                    : '已提交过，可以继续修改并重新提交'}
                 </span>
               </div>
             )}
           </div>
+          )}
 
           {showOutput && (
             <div className="output-panel">
