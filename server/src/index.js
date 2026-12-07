@@ -338,7 +338,10 @@ export function createApp() {
       }
       runningStudents.add(req.student.id);
       try {
-        const result = await runCode(language, code, question.sampleTests, { timeoutMs: 2_500 });
+        const result = await runCode(language, code, question.sampleTests, {
+          timeoutMs: 2_500,
+          compare: question.compare,
+        });
         store.recordEvent(
           req.student,
           'run',
@@ -379,7 +382,10 @@ export function createApp() {
       runningStudents.add(req.student.id);
       try {
         const tests = [...question.sampleTests, ...question.hiddenTests];
-        const result = await runCode(language, code, tests, { timeoutMs: 2_500 });
+        const result = await runCode(language, code, tests, {
+          timeoutMs: 2_500,
+          compare: question.compare,
+        });
         store.recordSubmission(req.student, { questionId, language, code, result });
         scheduleBroadcast(0);
         return res.json({

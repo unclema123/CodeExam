@@ -4,7 +4,7 @@ import CodeEditor from '../components/CodeEditor';
 import ResultPanel from '../components/ResultPanel';
 import ThemeToggle from '../components/ThemeToggle';
 import WeeklyAdminPanel from '../components/WeeklyAdminPanel';
-import type { ExamPatch, ProctorStudent, ProctorView } from '../types';
+import type { CompareMode, ExamPatch, ProctorStudent, ProctorView } from '../types';
 import {
   classNames,
   eventText,
@@ -33,6 +33,7 @@ interface QuestionDraft {
   inputFormat: string;
   outputFormat: string;
   constraints: string;
+  compare: CompareMode;
   sampleTestsText: string;
   hiddenTestsText: string;
 }
@@ -56,6 +57,7 @@ function blankQuestion(index: number): QuestionDraft {
     inputFormat: '',
     outputFormat: '',
     constraints: '',
+    compare: 'strict',
     sampleTestsText: '[]',
     hiddenTestsText: '[]',
   };
@@ -68,6 +70,7 @@ function questionToDraft(question: {
   inputFormat: string;
   outputFormat: string;
   constraints: string;
+  compare?: CompareMode;
   sampleTests: Array<{ name: string; input: string; output: string }>;
   hiddenTests?: Array<{ name: string; input: string; output: string }>;
 }): QuestionDraft {
@@ -78,6 +81,7 @@ function questionToDraft(question: {
     inputFormat: question.inputFormat,
     outputFormat: question.outputFormat,
     constraints: question.constraints,
+    compare: question.compare ?? 'strict',
     sampleTestsText: JSON.stringify(question.sampleTests ?? [], null, 2),
     hiddenTestsText: JSON.stringify(question.hiddenTests ?? [], null, 2),
   };
@@ -313,6 +317,7 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
           inputFormat: question.inputFormat,
           outputFormat: question.outputFormat,
           constraints: question.constraints,
+          compare: question.compare,
           sampleTests: parseTests(question.sampleTestsText, `第 ${index + 1} 题样例`),
           hiddenTests: parseTests(question.hiddenTestsText, `第 ${index + 1} 题隐藏用例`),
         };
@@ -1285,6 +1290,21 @@ export default function ProctorPage({ token, onExit }: ProctorPageProps) {
                       }
                       disabled={exam.status === 'running'}
                     />
+                  </label>
+                  <label>
+                    判定方式
+                    <select
+                      value={activeQuestionDraft.compare}
+                      onChange={(event) =>
+                        updateActiveQuestion({ compare: event.target.value as CompareMode })
+                      }
+                      disabled={exam.status === 'running'}
+                    >
+                      <option value="strict">严格比对（默认）</option>
+                      <option value="ignoreCase">忽略大小写</option>
+                      <option value="ignoreSpaces">忽略所有空白（空格/换行）</option>
+                      <option value="float">浮点数容差 1e-6</option>
+                    </select>
                   </label>
                 </div>
               )}

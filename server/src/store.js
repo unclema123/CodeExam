@@ -136,6 +136,9 @@ function normalizeQuestions(value) {
       inputFormat: String(item?.inputFormat ?? '').slice(0, 10_000),
       outputFormat: String(item?.outputFormat ?? '').slice(0, 10_000),
       constraints: String(item?.constraints ?? '').slice(0, 10_000),
+      compare: ['strict', 'ignoreCase', 'ignoreSpaces', 'float'].includes(item?.compare)
+        ? item.compare
+        : 'strict',
       sampleTests,
       hiddenTests,
     };

@@ -15,6 +15,13 @@ const statusLabels: Record<string, string> = {
   output_limit: '输出超限',
 };
 
+const compareLabels: Record<string, string> = {
+  strict: '严格比对',
+  ignoreCase: '忽略大小写',
+  ignoreSpaces: '忽略空白',
+  float: '浮点容差',
+};
+
 function StatusIcon({ status }: { status: string }) {
   if (status === 'passed') return <span className="result-icon good">✓</span>;
   if (status === 'timeout') return <span className="result-icon warn">◷</span>;
@@ -42,6 +49,27 @@ function TestCard({
       </summary>
       {failed && !hasDetails && (
         <div className="test-hidden-note">隐藏用例只返回通过情况，不展示输入和期望输出。</div>
+      )}
+      {failed && test.status === 'wrong_answer' && test.firstDiff && (
+        <div className="diff-hint">
+          <div>
+            第 <b>{test.firstDiff.line}</b> 行
+            {test.firstDiff.column ? `第 ${test.firstDiff.column} 个字符` : ''}开始不同
+          </div>
+          <div className="diff-line">
+            <span className="diff-label">期望</span>
+            <code>{test.firstDiff.expectedLine || '（空行）'}</code>
+          </div>
+          <div className="diff-line">
+            <span className="diff-label">实际</span>
+            <code>{test.firstDiff.actualLine || '（空行）'}</code>
+          </div>
+          {test.firstDiff.extraLine && <div className="diff-note">你的输出比期望多出内容</div>}
+          {test.firstDiff.missingLine && <div className="diff-note">你的输出提前结束，缺少这一行</div>}
+        </div>
+      )}
+      {test.compare && test.compare !== 'strict' && (
+        <div className="compare-note">判定方式：{compareLabels[test.compare] ?? test.compare}</div>
       )}
       {hasDetails && (
         <div className="test-detail-grid">

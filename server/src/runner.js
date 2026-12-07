@@ -187,6 +187,77 @@ export function normalizeOutput(text) {
     .trimEnd();
 }
 
+/* 判定方式：strict 严格 / ignoreCase 忽略大小写 / ignoreSpaces 忽略所有空白 / float 浮点容差 */
+export const COMPARE_MODES = ['strict', 'ignoreCase', 'ignoreSpaces', 'float'];
+const FLOAT_EPSILON = 1e-6;
+
+export function normalizeCompareMode(mode) {
+  return COMPARE_MODES.includes(mode) ? mode : 'strict';
+}
+
+function tokensOf(text) {
+  return text.split(/\s+/).filter(Boolean);
+}
+
+function isNumeric(token) {
+  return /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(token);
+}
+
+export function compareOutputs(actualText, expectedText, mode = 'strict') {
+  const actual = normalizeOutput(actualText);
+  const expected = normalizeOutput(expectedText);
+  const normalized = normalizeCompareMode(mode);
+  let equal = false;
+
+  if (normalized === 'strict') {
+    equal = actual === expected;
+  } else if (normalized === 'ignoreCase') {
+    equal = actual.toLowerCase() === expected.toLowerCase();
+  } else if (normalized === 'ignoreSpaces') {
+    equal = actual.replace(/\s+/g, '') === expected.replace(/\s+/g, '');
+  } else if (normalized === 'float') {
+    const a = tokensOf(actual);
+    const b = tokensOf(expected);
+    equal = a.length === b.length && a.every((token, index) => {
+      const other = b[index];
+      if (isNumeric(token) && isNumeric(other)) {
+        const left = Number(token);
+        const right = Number(other);
+        // 绝对误差 1e-6，并对大数留一点相对余量，避免浮点误差卡边界
+        return Math.abs(left - right) <= FLOAT_EPSILON + 1e-12 * Math.abs(right);
+      }
+      return token === other;
+    });
+  }
+
+  return { equal, actual, expected, mode: normalized };
+}
+
+/** 找出第一处不同的行号（1 起）与该行内容，用于告诉学生“错在哪一行”。 */
+export function firstDifference(actual, expected) {
+  const a = String(actual ?? '').split('\n');
+  const b = String(expected ?? '').split('\n');
+  const total = Math.max(a.length, b.length);
+  for (let index = 0; index < total; index += 1) {
+    const left = a[index] ?? '';
+    const right = b[index] ?? '';
+    if (left === right) continue;
+    let column = 0;
+    while (column < left.length && column < right.length && left[column] === right[column]) {
+      column += 1;
+    }
+    return {
+      line: index + 1,
+      column: column + 1,
+      expectedLine: right,
+      actualLine: left,
+      missingLine: index >= a.length,
+      extraLine: index >= b.length,
+    };
+  }
+  return null;
+}
+
 function compact(stderr) {
   return String(stderr ?? '').slice(0, 8_000);
 }
@@ -210,16 +281,17 @@ function compileFailure(language, compile, tests) {
   };
 }
 
-function judgeTest(language, test, run) {
-  const actual = normalizeOutput(run.stdout);
-  const expected = normalizeOutput(test.output);
+function judgeTest(language, test, run, compareMode = 'strict') {
+  const verdict = compareOutputs(run.stdout, test.output, compareMode);
+  const actual = verdict.actual;
+  const expected = verdict.expected;
   const status = run.timedOut
     ? 'timeout'
     : run.truncated
       ? 'output_limit'
       : run.code !== 0
         ? 'runtime_error'
-        : actual === expected
+        : verdict.equal
           ? 'passed'
           : 'wrong_answer';
 
@@ -236,6 +308,8 @@ function judgeTest(language, test, run) {
     input: test.input,
     expected,
     actual,
+    compare: verdict.mode,
+    firstDiff: status === 'wrong_answer' ? firstDifference(actual, expected) : null,
     stderr: compact(run.stderr),
     diagnostics,
   };
@@ -292,6 +366,7 @@ export async function runCode(languageId, code, tests, options = {}) {
     }
 
     const results = [];
+    const compareMode = normalizeCompareMode(options.compare);
     for (const test of tests) {
       // Stop launching more tests after a timeout; this keeps a broken submission quick.
       const run = await runProcess(language.run.command, language.run.args, {
@@ -299,7 +374,7 @@ export async function runCode(languageId, code, tests, options = {}) {
         stdin: test.input ?? '',
         timeoutMs: options.timeoutMs ?? RUN_TIMEOUT_MS,
       });
-      results.push(judgeTest(language, test, run));
+      results.push(judgeTest(language, test, run, compareMode));
     }
 
     const passedCount = results.filter((test) => test.passed).length;

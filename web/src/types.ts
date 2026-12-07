@@ -23,6 +23,18 @@ export interface TestCase {
   hidden?: boolean;
 }
 
+/** 判定方式：严格 / 忽略大小写 / 忽略所有空白 / 浮点容差 */
+export type CompareMode = 'strict' | 'ignoreCase' | 'ignoreSpaces' | 'float';
+
+export interface FirstDiff {
+  line: number;
+  column: number;
+  expectedLine: string;
+  actualLine: string;
+  missingLine?: boolean;
+  extraLine?: boolean;
+}
+
 export interface Question {
   id: string;
   title: string;
@@ -30,6 +42,7 @@ export interface Question {
   inputFormat: string;
   outputFormat: string;
   constraints: string;
+  compare?: CompareMode;
   sampleTests: TestCase[];
   hiddenTests?: TestCase[];
 }
@@ -69,6 +82,8 @@ export interface RunTest {
   input?: string;
   expected?: string;
   actual?: string;
+  compare?: CompareMode;
+  firstDiff?: FirstDiff | null;
   stderr?: string;
   diagnostics?: Diagnostic[];
 }
