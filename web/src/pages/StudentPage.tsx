@@ -85,6 +85,7 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
   const busyRef = useRef<Busy>(null);
   const timeNotified = useRef(false);
   const eventThrottle = useRef<Record<string, number>>({});
+  const selfCopyRef = useRef('');
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
   const questionMenuRef = useRef<HTMLDivElement | null>(null);
   const fontMenuRef = useRef<HTMLDivElement | null>(null);
@@ -352,11 +353,38 @@ export default function StudentPage({ session, onExit }: StudentPageProps) {
       report('window_blur', '考试窗口失去焦点');
       showNotice('已记录：窗口失焦');
     };
-    const onPaste = () => {
+    const insideEditor = (node: EventTarget | null) => {
+      const element = node instanceof Node ? node : null;
+      if (!element) return false;
+      const host = element.nodeType === Node.ELEMENT_NODE ? (element as Element) : element.parentElement;
+      return Boolean(host?.closest?.('.editor-wrap'));
+    };
+
+    const onPaste = (event: ClipboardEvent) => {
+      const text = event.clipboardData?.getData('text') ?? '';
+      const pasted = text.trim();
+      // 空粘贴不算；从自己代码里复制再粘回来（内容已经在编辑器里）也不算违规
+      if (!pasted) return;
+      if (selfCopyRef.current && text === selfCopyRef.current) {
+        selfCopyRef.current = '';
+        showNotice('从自己的代码粘贴，不计违规');
+        return;
+      }
+      if (codeRef.current.includes(pasted)) {
+        showNotice('从自己的代码粘贴，不计违规');
+        return;
+      }
       report('paste', '在考试页面内粘贴内容');
       showNotice('已记录：粘贴内容');
     };
-    const onCopy = () => report('copy', '在考试页面内复制内容');
+    const onCopy = (event: ClipboardEvent) => {
+      const selection = window.getSelection()?.toString() ?? '';
+      const fromEditor = insideEditor(event.target) || insideEditor(document.activeElement);
+      if (selection.trim()) selfCopyRef.current = selection;
+      // 复制自己写的代码不是违规，只有从页面其他部分复制才记录
+      if (fromEditor) return;
+      report('copy', '在考试页面内复制内容');
+    };
     const onFullscreen = () => {
       const active = Boolean(document.fullscreenElement);
       setFullscreen(active);
